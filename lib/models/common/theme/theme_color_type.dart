@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 const List<({Color color, String label})> colorThemeTypes = [
-  (color: Color(0xFF5CB67B), label: '默认绿'),
+  // 0 号是默认基色：用品牌粉 #F06292（和图标、banner 同一支粉），
+  // 不再是上游的「默认绿」——fork 之后默认就该是粉的。
+  (color: Color(0xFFF06292), label: '品牌粉'),
   (color: Color(0xFFFF7299), label: '粉红色'),
   (color: Colors.red, label: '红色'),
   (color: Colors.orange, label: '橙色'),

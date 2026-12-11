@@ -372,7 +372,8 @@ List<SettingsModel> get styleSettings => [
     onTap: (context, setState) => Get.toNamed('/colorSetting'),
     leading: const Icon(Icons.color_lens_outlined),
     title: '应用主题',
-    getSubtitle: () => '当前主题：${Pref.dynamicColor ? '动态取色' : '指定颜色'}',
+    getSubtitle: () =>
+        '动态取色：${colorThemeTypes.elementAtOrNull(Pref.customColor)?.label ?? '自定义'}（自适应亮/暗）',
     getTrailing: _themeTrailing,
   ),
   NormalModel(
@@ -898,9 +899,6 @@ NormalModel _useSSDModel() {
 }
 
 Widget _themeTrailing(ThemeData theme) {
-  if (Pref.dynamicColor) {
-    return Icon(Icons.color_lens_rounded, color: theme.colorScheme.primary);
-  }
   final customColor = Pref.customColor;
   final color =
       colorThemeTypes.elementAtOrNull(customColor)?.color ?? Color(customColor);

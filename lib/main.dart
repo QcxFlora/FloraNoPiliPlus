@@ -23,7 +23,6 @@ import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/desktop/calc_window_position.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
-import 'package:PiliPlus/utils/extension/core_palettes_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
 import 'package:PiliPlus/utils/flora_mode.dart';
@@ -41,7 +40,6 @@ import 'package:PiliPlus/utils/tv_test_mode.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:catcher_2/catcher_2.dart';
 import 'package:collection/collection.dart';
-import 'package:dynamic_color/dynamic_color.dart' show DynamicColorPlugin;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
@@ -135,15 +133,6 @@ Future<void> _boot() async {
       await Utils.copyText(e.toString(), needToast: false);
       if (kDebugMode) debugPrint('GStorage init error: $e');
       rethrow;
-    }
-
-    Boot.step('读取系统动态取色');
-    if (Pref.dynamicColor) {
-      try {
-        await MyApp.initPlatformState();
-      } catch (e) {
-        Boot.warn('动态取色不可用：$e');
-      }
     }
 
     ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;
@@ -317,35 +306,29 @@ void _onBack() {
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
-  static ColorScheme? _light, _dark;
-
+  /// 主题永远是「动态取色」：不再读系统壁纸，而是**用基色（默认品牌粉 #F06292）
+  /// 自己算出整套 Material 3 配色**（亮/暗各一套，表面色、容器色、描边全部由此派生）。
+  ///
+  /// 为什么不用系统壁纸取色：电视盒子基本没有 Material You 壁纸取色，
+  /// 手机上有的话又会把品牌粉冲掉。这里统一按基色生成，效果稳定、可预期。
   static (ThemeData, ThemeData) getAllTheme() {
-    final dynamicColor = _light != null && _dark != null && Pref.dynamicColor;
+    final customColor = Pref.customColor;
+    final brandColor =
+        colorThemeTypes.elementAtOrNull(customColor)?.color ?? Color(customColor);
+    final variant = Pref.schemeVariant;
 
-    final ColorScheme lightScheme, darkScheme;
-    if (dynamicColor) {
-      lightScheme = _light!;
-      darkScheme = _dark!;
-    } else {
-      final customColor = Pref.customColor;
-      final brandColor =
-          colorThemeTypes.elementAtOrNull(customColor)?.color ??
-          Color(customColor);
-      final variant = Pref.schemeVariant;
-
-      lightScheme = brandColor.asColorSchemeSeed(variant, .light);
-      darkScheme = brandColor.asColorSchemeSeed(variant, .dark);
-    }
+    final lightScheme = brandColor.asColorSchemeSeed(variant, .light);
+    final darkScheme = brandColor.asColorSchemeSeed(variant, .dark);
 
     return (
       ThemeUtils.lightTheme = ThemeUtils.getThemeData(
         colorScheme: lightScheme,
-        isDynamic: dynamicColor,
+        isDynamic: true,
       ),
       ThemeUtils.darkTheme = ThemeUtils.getThemeData(
         isDark: true,
         colorScheme: darkScheme,
-        isDynamic: dynamicColor,
+        isDynamic: true,
       ),
     );
   }
@@ -440,55 +423,6 @@ class MyApp extends StatelessWidget {
     return child;
   }
 
-  /// from [DynamicColorBuilderState.initPlatformState]
-  ///
-  /// Android 12+ 从系统读壁纸取色；读不到就返回 false，让调用方回落到指定颜色。
-  static Future<bool> initPlatformState() async {
-    if (_light != null || _dark != null) return true;
-    // Platform messages may fail, so we use a try/catch PlatformException.
-    try {
-      final colors = await DynamicColorPlugin.channel.invokeMethod(
-        DynamicColorPlugin.methodName,
-      );
-
-      if (colors != null) {
-        final corePalettes = CorePalettesExt.fromList(colors.toList());
-        if (kDebugMode) {
-          debugPrint('dynamic_color: Core palette detected.');
-        }
-        _light = corePalettes.toColorScheme();
-        _dark = corePalettes.toColorScheme(brightness: Brightness.dark);
-        return true;
-      }
-    } on PlatformException {
-      if (kDebugMode) {
-        debugPrint('dynamic_color: Failed to obtain core palette.');
-      }
-    }
-
-    try {
-      final Color? accentColor = await DynamicColorPlugin.getAccentColor();
-
-      if (accentColor != null) {
-        if (kDebugMode) {
-          debugPrint('dynamic_color: Accent color detected.');
-        }
-        final variant = Pref.schemeVariant;
-        _light = accentColor.asColorSchemeSeed(variant, .light);
-        _dark = accentColor.asColorSchemeSeed(variant, .dark);
-        return true;
-      }
-    } on PlatformException {
-      if (kDebugMode) {
-        debugPrint('dynamic_color: Failed to obtain accent color.');
-      }
-    }
-    if (kDebugMode) {
-      debugPrint('dynamic_color: Dynamic color not detected on this device.');
-    }
-    GStorage.setting.put(SettingBoxKey.dynamicColor, false);
-    return false;
-  }
 }
 
 class _CustomHttpOverrides extends HttpOverrides {
