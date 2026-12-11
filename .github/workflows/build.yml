@@ -135,10 +135,11 @@ jobs:
                   # 老手机也要能装
                   sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/' \
                     phone/android/app/build.gradle.kts
-                  # 桌面图标下显示的名字
-                  sed -i 's|>flora_phone<|>Flora 配对<|' \
-                    phone/android/app/src/main/res/values/strings.xml
-                  cat phone/android/app/src/main/res/values/strings.xml
+                  # 桌面上显示的名字（Flutter 模板把 label 直接写在 manifest 里，没有 strings.xml）
+                  sed -i 's/android:label="flora_phone"/android:label="Flora 配对"/' \
+                    phone/android/app/src/main/AndroidManifest.xml
+                  grep -n 'android:label' phone/android/app/src/main/AndroidManifest.xml
+                  grep -n 'minSdk' phone/android/app/build.gradle.kts
 
             - name: 构建手机配对端
               working-directory: phone
