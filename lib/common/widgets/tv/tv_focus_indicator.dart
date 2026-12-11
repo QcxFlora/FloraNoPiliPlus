@@ -43,15 +43,20 @@ class _TvFocusIndicatorState extends State<TvFocusIndicator> {
 
   void _handleFocusChange() {
     final node = FocusManager.instance.primaryFocus;
-    if (node == null) {
-      _node = null;
-      if (_rect != null) setState(() => _rect = null);
-      return;
-    }
     if (identical(node, _node)) return;
     _node = node;
-    // 焦点回调发生在布局之前，必须等这一帧画完才拿得到有效坐标
-    WidgetsBinding.instance.addPostFrameCallback((_) => _sync(node));
+    // 焦点回调可能发生在布局过程中（比如 autofocus），这里一律推迟到帧后，
+    // 既避免 setState during build，也保证拿到的坐标是本帧布局后的
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final current = FocusManager.instance.primaryFocus;
+      if (!identical(current, node)) return;
+      if (current == null) {
+        if (_rect != null) setState(() => _rect = null);
+        return;
+      }
+      _sync(current);
+    });
   }
 
   void _sync(FocusNode node) {
