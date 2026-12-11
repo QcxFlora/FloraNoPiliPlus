@@ -363,6 +363,12 @@ List<SettingsModel> get styleSettings => [
     },
   ),
   NormalModel(
+    onTap: (context, setState) => Get.toNamed('/pairing'),
+    leading: const Icon(Icons.qr_code_2_outlined),
+    title: '手机配对',
+    getSubtitle: () => '手机填代理与备份配置，电视免打字',
+  ),
+  NormalModel(
     onTap: (context, setState) => Get.toNamed('/colorSetting'),
     leading: const Icon(Icons.color_lens_outlined),
     title: '应用主题',

@@ -1,5 +1,17 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
+import 'package:PiliPlus/pages/phone/pairing_client.dart';
+import 'package:PiliPlus/services/pairing/pairing_protocol.dart';
+
+/// 当前会话：配对成功后的客户端与电视名称。
+///
+/// 手机端只跑一个电视，放在这里比层层传参简单。
+abstract final class PhoneSession {
+  static PairingClient? client;
+  static String tvName = '';
+  static bool get paired => client?.hasToken == true;
+}
+
 /// 手机配对端。
 ///
 /// 定位：电视没有键盘，所有需要打字的东西都在手机上填，再通过局域网推给电视。
@@ -72,9 +84,10 @@ class _PairPage extends StatefulWidget {
 
 class _PairPageState extends State<_PairPage> {
   final _ip = TextEditingController();
-  final _port = TextEditingController(text: '8765');
+  final _port = TextEditingController(text: '${PairingProtocol.defaultPort}');
   final _code = TextEditingController();
   String _status = '未配对';
+  bool _busy = false;
 
   @override
   void dispose() {
@@ -84,7 +97,7 @@ class _PairPageState extends State<_PairPage> {
     super.dispose();
   }
 
-  void _pair() {
+  Future<void> _pair() async {
     final ip = _ip.text.trim();
     final port = int.tryParse(_port.text.trim());
     final code = _code.text.trim();
@@ -92,8 +105,26 @@ class _PairPageState extends State<_PairPage> {
       setState(() => _status = '请填写电视 IP、端口和 6 位配对码');
       return;
     }
-    // TODO(pairing): 调用电视端 /pair 接口换取长期 token
-    setState(() => _status = '待接通：$ip:$port（码 $code）');
+    setState(() {
+      _busy = true;
+      _status = '正在配对…';
+    });
+    try {
+      final client = PairingClient(ip: ip, port: port);
+      final result = await client.pair(
+        code: code,
+        deviceName: '手机',
+      );
+      PhoneSession.client = client;
+      PhoneSession.tvName = result.tv;
+      if (!mounted) return;
+      setState(() => _status = '已配对：${result.tv}（$ip:$port）');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _status = describeError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -108,7 +139,10 @@ class _PairPageState extends State<_PairPage> {
         const SizedBox(height: 10),
         TextBox(controller: _code, placeholder: '6 位配对码'),
         const SizedBox(height: 16),
-        FilledButton(child: const Text('配对'), onPressed: _pair),
+        FilledButton(
+          onPressed: _busy ? null : _pair,
+          child: Text(_busy ? '配对中…' : '配对'),
+        ),
         const SizedBox(height: 14),
         Text('状态：$_status'),
       ],
@@ -128,12 +162,39 @@ class _ProxyPageState extends State<_ProxyPage> {
   final _host = TextEditingController();
   final _port = TextEditingController(text: '7890');
   bool _onlyVideo = true;
+  String _status = '';
 
   @override
   void dispose() {
     _host.dispose();
     _port.dispose();
     super.dispose();
+  }
+
+  Future<void> _push() async {
+    final client = PhoneSession.client;
+    if (client == null) {
+      setState(() => _status = '请先完成配对');
+      return;
+    }
+    final host = _host.text.trim();
+    if (host.isEmpty) {
+      setState(() => _status = '请填写手机代理地址');
+      return;
+    }
+    setState(() => _status = '下发中…');
+    try {
+      await client.pushProxy(
+        host: host,
+        port: _port.text.trim(),
+        onlyVideo: _onlyVideo,
+      );
+      if (!mounted) return;
+      setState(() => _status = '已下发到电视');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _status = describeError(e));
+    }
   }
 
   @override
@@ -156,7 +217,11 @@ class _ProxyPageState extends State<_ProxyPage> {
           ],
         ),
         const SizedBox(height: 16),
-        FilledButton(child: const Text('下发到电视'), onPressed: () {}),
+        FilledButton(onPressed: _push, child: const Text('下发到电视')),
+        if (_status.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(_status),
+        ],
       ],
     );
   }
@@ -175,6 +240,7 @@ class _BackupPageState extends State<_BackupPage> {
   final _user = TextEditingController();
   final _pass = TextEditingController();
   bool _auto = false;
+  String _status = '';
 
   @override
   void dispose() {
@@ -182,6 +248,28 @@ class _BackupPageState extends State<_BackupPage> {
     _user.dispose();
     _pass.dispose();
     super.dispose();
+  }
+
+  Future<void> _push() async {
+    final client = PhoneSession.client;
+    if (client == null) {
+      setState(() => _status = '请先完成配对');
+      return;
+    }
+    setState(() => _status = '下发中…');
+    try {
+      await client.pushBackup(
+        url: _url.text.trim(),
+        user: _user.text.trim(),
+        pass: _pass.text,
+        auto: _auto,
+      );
+      if (!mounted) return;
+      setState(() => _status = '已下发到电视');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _status = describeError(e));
+    }
   }
 
   @override
@@ -206,13 +294,11 @@ class _BackupPageState extends State<_BackupPage> {
           ],
         ),
         const SizedBox(height: 16),
-        Row(
-          children: [
-            FilledButton(child: const Text('下发到电视'), onPressed: () {}),
-            const SizedBox(width: 10),
-            Button(child: const Text('立即备份'), onPressed: () {}),
-          ],
-        ),
+        FilledButton(onPressed: _push, child: const Text('下发到电视')),
+        if (_status.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(_status),
+        ],
       ],
     );
   }

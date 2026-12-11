@@ -6,6 +6,8 @@ import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/retry_interceptor.dart';
+import 'package:PiliPlus/services/pairing/pairing_protocol.dart';
+import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
@@ -132,42 +134,75 @@ class Request {
     Connectivity().onConnectivityChanged.skip(1).listen(_onConnectivityChanged);
   }
 
-  static (IOHttpClientAdapter, ConnectionManager?) _createPool() {
-    final bool enableSystemProxy;
-    late final String systemProxyHost;
-    late final int? systemProxyPort;
-    if (Pref.enableSystemProxy) {
-      systemProxyHost = Pref.systemProxyHost;
-      systemProxyPort = int.tryParse(Pref.systemProxyPort);
-      enableSystemProxy = systemProxyPort != null && systemProxyHost.isNotEmpty;
-    } else {
-      enableSystemProxy = false;
+  /// 把代理设置写入后立即重建连接池，让新配置生效。
+  ///
+  /// 手机配对端通过 `/config/proxy` 下发代理后调用它。
+  static void refreshProxy() => _resetAdaptersForNetworkChange();
+
+  /// 判断某个请求是否要走代理。
+  ///
+  /// 手机做隧道时如果全量转发，图片、评论、推荐这些流量会把手机拖垮，
+  /// 所以默认只把视频流和取流接口送过去（[onlyVideo]）。
+  static bool _shouldProxy(Uri uri, bool onlyVideo) {
+    if (!onlyVideo) return true;
+    final host = uri.host;
+    final path = uri.path;
+    if (host.endsWith('bilivideo.com') ||
+        host.endsWith('bilivideo.cn') ||
+        host.endsWith('hdslb.com') && path.contains('video')) {
+      return true;
     }
+    // 取流与番剧播放接口必须走代理，否则港澳台片源拿不到
+    if (path.contains('playurl') || path.contains('/pgc/')) return true;
+    return false;
+  }
+
+  static (IOHttpClientAdapter, ConnectionManager?) _createPool() {
+    // 优先级：手机配对下发的代理 > 设置里手填的系统代理
+    final pairingHost =
+        (GStorage.setting.get(PairingKeys.proxyHost) as String?) ?? '';
+    final pairingPort = int.tryParse(
+      '${GStorage.setting.get(PairingKeys.proxyPort) ?? ''}',
+    );
+    final usePairingProxy = pairingHost.isNotEmpty && pairingPort != null;
+
+    final String proxyHost;
+    final int? proxyPort;
+    if (usePairingProxy) {
+      proxyHost = pairingHost;
+      proxyPort = pairingPort;
+    } else if (Pref.enableSystemProxy) {
+      proxyHost = Pref.systemProxyHost;
+      proxyPort = int.tryParse(Pref.systemProxyPort);
+    } else {
+      proxyHost = '';
+      proxyPort = null;
+    }
+    final enableProxy = proxyHost.isNotEmpty && proxyPort != null;
+    final onlyVideo =
+        (GStorage.setting.get(PairingKeys.proxyOnlyVideo) as bool?) ?? true;
 
     final http11Adapter = IOHttpClientAdapter(
-      createHttpClient: enableSystemProxy
+      createHttpClient: enableProxy
           ? () => HttpClient()
               ..idleTimeout = const Duration(seconds: 15)
               ..autoUncompress = false
-              ..findProxy = ((_) => 'PROXY $systemProxyHost:$systemProxyPort')
+              // findProxy 会拿到目标 URI，因此可以按域名分流：只让视频流量走手机
+              ..findProxy = ((uri) => _shouldProxy(uri, onlyVideo)
+                  ? 'PROXY $proxyHost:$proxyPort'
+                  : 'DIRECT')
               ..badCertificateCallback = (cert, host, port) => true
           : () => HttpClient()
               ..idleTimeout = const Duration(seconds: 15)
               ..autoUncompress = false, // Http2Adapter没有自动解压, 统一行为
     );
 
-    final connectionManager = _enableHttp2
+    // HTTP/2 的 ConnectionManager 只能全局指定一个代理，无法按域名分流，
+    // 开了代理就退回 HTTP/1.1，保证分流逻辑生效
+    final connectionManager = (_enableHttp2 && !enableProxy)
         ? ConnectionManager(
             idleTimeout: const Duration(seconds: 15),
-            onClientCreate: enableSystemProxy
-                ? (_, config) => config
-                    ..proxy = Uri(
-                      scheme: 'http',
-                      host: systemProxyHost,
-                      port: systemProxyPort,
-                    )
-                    ..onBadCertificate = (_) => true
-                : Pref.badCertificateCallback
+            onClientCreate: Pref.badCertificateCallback
                 ? (_, config) => config.onBadCertificate = (_) => true
                 : null,
           )
