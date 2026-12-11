@@ -68,22 +68,31 @@ class _PhoneHomeState extends State<PhoneHome> {
 
   @override
   Widget build(BuildContext context) {
+    // fluent_ui 4.18 的 NavigationView 只接受 pane 或 content **二选一**：
+    // 两个都给会踩断言；release 下断言失效，content 被静默忽略，正文区就是一片黑。
+    // 4.18 里正文来自 PaneItem.body（没有 NavigationBody 这个类）。
     return NavigationView(
-      // 直接按索引给内容：fluent_ui 4.18 没有 NavigationBody，用它会导致编译失败
-      content: switch (_index) {
-        0 => const _PairPage(),
-        1 => const _ProxyPage(),
-        _ => const _BackupPage(),
-      },
       pane: NavigationPane(
         selected: _index,
         onChanged: (i) => setState(() => _index = i),
         displayMode: PaneDisplayMode.compact,
         items: [
           // PaneItem 没有 const 构造函数，这里不能加 const
-          PaneItem(icon: const Icon(FluentIcons.link), title: const Text('配对')),
-          PaneItem(icon: const Icon(FluentIcons.globe), title: const Text('代理')),
-          PaneItem(icon: const Icon(FluentIcons.cloud), title: const Text('备份')),
+          PaneItem(
+            icon: const Icon(FluentIcons.link),
+            title: const Text('配对'),
+            body: const _PairPage(),
+          ),
+          PaneItem(
+            icon: const Icon(FluentIcons.globe),
+            title: const Text('代理'),
+            body: const _ProxyPage(),
+          ),
+          PaneItem(
+            icon: const Icon(FluentIcons.cloud),
+            title: const Text('备份'),
+            body: const _BackupPage(),
+          ),
         ],
       ),
     );

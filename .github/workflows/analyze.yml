@@ -26,3 +26,9 @@ jobs:
               run: |
                   flutter pub get
                   flutter analyze --no-fatal-infos --no-fatal-warnings
+
+            - name: 分析手机配对端（独立工程）
+              working-directory: phone
+              run: |
+                  flutter pub get
+                  flutter analyze --no-fatal-infos --no-fatal-warnings

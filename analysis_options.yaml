@@ -20,6 +20,9 @@ analyzer:
     - windows/**
     - web/**
     - build/**
+    # phone/ 是独立 Flutter 工程（有自己的 pubspec），在根目录分析会被当成
+    # 主包的一部分，报 package:flora_phone 解析不到。它单独跑 analyze。
+    - phone/**
     # - lib/common/widgets/flutter/**
 
 formatter:
