@@ -29,7 +29,8 @@ android {
 
     defaultConfig {
         applicationId = "com.qcxflora.floranopiliplus"
-        minSdk = flutter.minSdkVersion
+        // 通用低性能电视盒子要覆盖到 Android 5.0（API 21）
+        minSdk = 21
         targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName

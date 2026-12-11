@@ -339,6 +339,21 @@ class MyApp extends StatelessWidget {
         child: child,
       );
     }
+    if (PlatformUtils.isTv) {
+      // 遥控器「OK」键在 Android 上是 KEYCODE_DPAD_CENTER，对应 LogicalKeyboardKey.select。
+      // Flutter 默认快捷键表没有把 select 映射到 ActivateIntent，电视上会出现
+      // 「焦点能移动但按 OK 没反应」，这里补上；gameButtonA 兼容部分手柄。
+      final Widget tvChild = child ?? const SizedBox.shrink();
+      return Shortcuts(
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+        },
+        child: tvChild,
+      );
+    }
     return child;
   }
 }

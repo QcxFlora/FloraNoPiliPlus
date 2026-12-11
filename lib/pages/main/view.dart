@@ -71,7 +71,11 @@ class _MainAppState extends PopScopeState<MainApp>
         );
       }
     }
-    if (!_mainController.useSideBar) {
+    if (PlatformUtils.isTv) {
+      // 电视端固定使用左侧导航：遥控器上下选中，比底部导航更符合操作习惯，
+      // 也避免横屏下底部栏被遮挡
+      _mainController.useBottomNav = false;
+    } else if (!_mainController.useSideBar) {
       _mainController.useBottomNav = MediaQuery.isPortraitOf(context);
     }
   }

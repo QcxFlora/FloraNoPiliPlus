@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoThemeData;
 import 'package:flutter/foundation.dart' show PlatformDispatcher;
@@ -62,6 +63,12 @@ abstract final class ThemeUtils {
       colorScheme: colorScheme,
       fontFamily: fontFamily,
       textTheme: textTheme,
+      // 电视端：焦点必须一眼可见；同时关掉水波纹，低端盒子少一层合成
+      focusColor: PlatformUtils.isTv
+          ? colorScheme.primary.withValues(alpha: 0.18)
+          : null,
+      highlightColor: PlatformUtils.isTv ? Colors.transparent : null,
+      splashFactory: PlatformUtils.isTv ? NoSplash.splashFactory : null,
       appBarTheme: AppBarTheme(
         elevation: 0,
         titleSpacing: 0,
