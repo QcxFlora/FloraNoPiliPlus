@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/custom_toast.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/common/widgets/scale_app.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_focus_indicator.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_remote_test_host.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
@@ -368,7 +369,9 @@ class MyApp extends StatelessWidget {
       if (TvTestMode.enabled) {
         wrapped = TvRemoteTestHost(child: wrapped);
       }
-      return wrapped;
+      // 全局焦点描边 + 焦点自动滚动。放在最外层，任何页面的焦点都能被看见，
+      // 不必再给每个列表单独包 TvFocusCard（包了也总会漏）。
+      return TvFocusIndicator(child: wrapped);
     }
     return child;
   }
