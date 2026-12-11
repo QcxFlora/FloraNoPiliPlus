@@ -12,6 +12,7 @@ import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/router/app_pages.dart';
+import 'package:PiliPlus/pages/phone/phone_app.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/services/logger.dart';
@@ -22,6 +23,7 @@ import 'package:PiliPlus/utils/desktop/calc_window_position.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
+import 'package:PiliPlus/utils/flora_mode.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/json_file_handler.dart';
 import 'package:PiliPlus/utils/max_screen_size.dart';
@@ -92,6 +94,13 @@ Future<void> _initAppPath() async {
 }
 
 void main() async {
+  // 手机配对端是同一工程编出的另一种形态：不初始化播放器、存储、账号等电视端设施，
+  // 直接跑 Fluent 风格的配对界面（构建时 --dart-define=flora.mode=phone）。
+  if (FloraBuild.isPhone) {
+    WidgetsFlutterBinding.ensureInitialized();
+    runApp(const PhoneApp());
+    return;
+  }
   ScaledWidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   await _initAppPath();

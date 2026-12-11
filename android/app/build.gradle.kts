@@ -56,9 +56,8 @@ android {
     }
 
     buildFeatures {
-        if (project.hasProperty("dev")) {
-            resValues = true
-        }
+        // 电视端 / 手机配对端共用一套工程，靠 resValue 区分布局器里显示的名字
+        resValues = true
     }
 
     buildTypes {
@@ -72,6 +71,15 @@ android {
                     type = "string",
                     name = "app_name",
                     value = "FloraのPiliPlus dev",
+                )
+            }
+            if (project.hasProperty("phone")) {
+                // 手机配对端与电视端共存：包名后缀 + 独立应用名
+                applicationIdSuffix = ".phone"
+                resValue(
+                    type = "string",
+                    name = "app_name",
+                    value = "Flora 配对",
                 )
             }
             proguardFiles(

@@ -93,6 +93,19 @@ jobs:
                      FloraNoPiliPlus_Test_universal.apk
                   ls -lh FloraNoPiliPlus_Test_universal.apk
 
+            # ---------- 手机配对端：32 + 64 合并，独立包名 ----------
+            - name: 构建手机配对端
+              run: |
+                  flutter build apk --release \
+                    --target-platform android-arm,android-arm64 \
+                    --dart-define=flora.mode=phone \
+                    --dart-define-from-file=pili_release.json \
+                    --android-project-arg phone=1 \
+                    --no-pub
+                  mv build/app/outputs/flutter-apk/app-release.apk \
+                     FloraNoPiliPlus_Phone_universal.apk
+                  ls -lh FloraNoPiliPlus_Phone_universal.apk
+
             - name: Release
               if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' }}
               uses: softprops/action-gh-release@v3
@@ -106,6 +119,7 @@ jobs:
                       |---|---|
                       | `FloraNoPiliPlus_TV_arm64-v8a.apk` | 电视盒子 64 位（2019 年后的盒子基本都用这个） |
                       | `FloraNoPiliPlus_TV_armeabi-v7a.apk` | 电视盒子 32 位（老盒子 / 低端芯片） |
+                      | `FloraNoPiliPlus_Phone_universal.apk` | 手机配对端，32+64 合包（Fluent 风格，包名 `.phone`） |
                       | `FloraNoPiliPlus_Test_universal.apk` | 手机测试包，32+64 合包，禁触控 + 虚拟遥控器 |
 
                       **测试包说明**：界面是电视布局，触控被完全屏蔽，只能用屏幕右下角的虚拟遥控器
@@ -117,6 +131,7 @@ jobs:
                   files: |
                       FloraNoPiliPlus_TV_arm64-v8a.apk
                       FloraNoPiliPlus_TV_armeabi-v7a.apk
+                      FloraNoPiliPlus_Phone_universal.apk
                       FloraNoPiliPlus_Test_universal.apk
 
             - name: 上传 TV arm64
@@ -139,3 +154,10 @@ jobs:
                   archive: false
                   name: Test_universal
                   path: FloraNoPiliPlus_Test_universal.apk
+
+            - name: 上传 手机配对端
+              uses: actions/upload-artifact@v7
+              with:
+                  archive: false
+                  name: Phone_universal
+                  path: FloraNoPiliPlus_Phone_universal.apk

@@ -91,6 +91,8 @@ dependencies:
   fixnum: ^1.1.1
   fl_chart: ^1.0.0
   flex_seed_scheme: ^5.0.0
+  # 手机配对端（flora.mode=phone）的 Fluent / Windows 风格 UI；纯 Dart，不影响电视端体积
+  fluent_ui: ^4.0.0
   flutter_displaymode: ^0.7.0
   flutter_html:
     git:
