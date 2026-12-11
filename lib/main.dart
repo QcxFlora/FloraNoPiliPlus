@@ -113,6 +113,9 @@ void main() async {
 }
 
 Future<void> _boot() async {
+  // 先把启动屏画出来再干重活：MediaKit.ensureInitialized() 是同步调用，
+  // 直接执行会占住 UI 线程，首帧永远出不来——那就又回到黑屏了。
+  await WidgetsBinding.instance.endOfFrame;
   try {
     Boot.step('初始化播放器（libmpv）');
     try {
