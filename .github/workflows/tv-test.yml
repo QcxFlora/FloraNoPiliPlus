@@ -1,0 +1,60 @@
+name: TV Test APK
+
+# 手机测试包：界面是电视布局，但触控被屏蔽，只能用屏幕虚拟遥控器操作。
+# 用于在没有电视机的情况下验证焦点体系与按键映射。
+on:
+    workflow_dispatch:
+
+jobs:
+    build:
+        name: Build phone-test APK
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+
+        steps:
+            - name: 代码迁出
+              uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            - name: 构建Java环境
+              uses: actions/setup-java@v5
+              with:
+                  distribution: "zulu"
+                  java-version: "17"
+                  cache: "gradle"
+                  cache-dependency-path: |
+                      android/*.gradle*
+                      android/**/gradle-wrapper.properties
+
+            - name: 安装Flutter
+              uses: subosito/flutter-action@v2
+              with:
+                  channel: stable
+                  flutter-version-file: pubspec.yaml
+                  cache: true
+
+            - name: Apply Patch
+              shell: pwsh
+              run: lib/scripts/patch.ps1 android
+
+            - name: 构建测试包（开启虚拟遥控器 + 屏蔽触控）
+              run: |
+                  flutter build apk --release \
+                    --split-per-abi \
+                    --target-platform android-arm64 \
+                    --dart-define=flora.remoteTest=true \
+                    --android-project-arg dev=1 \
+                    --no-pub
+
+            - name: 重命名
+              run: |
+                  mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+                     FloraNoPiliPlus_TVTest_arm64.apk
+
+            - name: 上传
+              uses: actions/upload-artifact@v7
+              with:
+                  name: FloraNoPiliPlus-TVTest-arm64
+                  path: FloraNoPiliPlus_TVTest_arm64.apk

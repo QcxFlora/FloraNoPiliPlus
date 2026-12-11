@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/custom_toast.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/common/widgets/scale_app.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_remote_test_host.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
@@ -31,6 +32,7 @@ import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
+import 'package:PiliPlus/utils/tv_test_mode.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:catcher_2/catcher_2.dart';
 import 'package:collection/collection.dart';
@@ -344,7 +346,7 @@ class MyApp extends StatelessWidget {
       // Flutter 默认快捷键表没有把 select 映射到 ActivateIntent，电视上会出现
       // 「焦点能移动但按 OK 没反应」，这里补上；gameButtonA 兼容部分手柄。
       final Widget tvChild = child ?? const SizedBox.shrink();
-      return Shortcuts(
+      Widget wrapped = Shortcuts(
         shortcuts: const <ShortcutActivator, Intent>{
           SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
           SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
@@ -353,6 +355,11 @@ class MyApp extends StatelessWidget {
         },
         child: tvChild,
       );
+      // 手机测试模式：屏蔽触控 + 屏幕虚拟遥控器
+      if (TvTestMode.enabled) {
+        wrapped = TvRemoteTestHost(child: wrapped);
+      }
+      return wrapped;
     }
     return child;
   }
