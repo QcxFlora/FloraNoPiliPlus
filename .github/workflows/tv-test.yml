@@ -4,13 +4,19 @@ name: TV Test APK
 # 用于在没有电视机的情况下验证焦点体系与按键映射。
 on:
     workflow_dispatch:
+        inputs:
+            tag:
+                description: "发布标签（留空则只上传 artifact，不建 Release）"
+                required: false
+                default: "v0.1.0-tv.1-test"
+                type: string
 
 jobs:
     build:
         name: Build phone-test APK
         runs-on: ubuntu-latest
         permissions:
-            contents: read
+            contents: write
 
         steps:
             - name: 代码迁出
@@ -52,6 +58,22 @@ jobs:
               run: |
                   mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
                      FloraNoPiliPlus_TVTest_arm64.apk
+
+            - name: Release
+              if: ${{ github.event.inputs.tag != '' }}
+              uses: softprops/action-gh-release@v3
+              with:
+                  tag_name: ${{ github.event.inputs.tag }}
+                  name: ${{ github.event.inputs.tag }}
+                  body: |
+                      手机测试包（FloraのPiliPlus TV Test）。
+
+                      **界面是电视布局，触控被完全屏蔽**，只能用屏幕右下角的虚拟遥控器：
+                      ▲▼◀▶ 移动焦点、OK 确认、返回退出当前页。
+
+                      按键走的是和硬件遥控器完全相同的 Intent，所以这里测出的焦点问题就是电视上的问题。
+                      包名带 `.dev` 后缀，可与正式包共存。
+                  files: FloraNoPiliPlus_TVTest_arm64.apk
 
             - name: 上传
               uses: actions/upload-artifact@v7
