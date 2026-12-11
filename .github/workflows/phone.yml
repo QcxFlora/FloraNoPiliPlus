@@ -38,6 +38,9 @@ jobs:
                     phone/android/app/build.gradle.kts
                   sed -i 's/android:label="flora_phone"/android:label="Flora 配对"/' \
                     phone/android/app/src/main/AndroidManifest.xml
+                  # 图标：粉色 の（Android 26+ 走自适应图标）
+                  rm -rf phone/android/app/src/main/res/mipmap-*
+                  cp -r phone/assets/icon/res/. phone/android/app/src/main/res/
 
             - name: 构建
               working-directory: phone

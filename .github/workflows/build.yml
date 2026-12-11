@@ -138,6 +138,9 @@ jobs:
                   # 桌面上显示的名字（Flutter 模板把 label 直接写在 manifest 里，没有 strings.xml）
                   sed -i 's/android:label="flora_phone"/android:label="Flora 配对"/' \
                     phone/android/app/src/main/AndroidManifest.xml
+                  # 图标：粉色 の（Android 26+ 走自适应图标）
+                  rm -rf phone/android/app/src/main/res/mipmap-*
+                  cp -r phone/assets/icon/res/. phone/android/app/src/main/res/
                   grep -n 'android:label' phone/android/app/src/main/AndroidManifest.xml
                   grep -n 'minSdk' phone/android/app/build.gradle.kts
 

@@ -79,10 +79,11 @@ class _PhoneHomeState extends State<PhoneHome> {
         selected: _index,
         onChanged: (i) => setState(() => _index = i),
         displayMode: PaneDisplayMode.compact,
-        items: const [
-          PaneItem(icon: Icon(FluentIcons.link), title: Text('配对')),
-          PaneItem(icon: Icon(FluentIcons.globe), title: Text('代理')),
-          PaneItem(icon: Icon(FluentIcons.cloud), title: Text('备份')),
+        items: [
+          // PaneItem 没有 const 构造函数，这里不能加 const
+          PaneItem(icon: const Icon(FluentIcons.link), title: const Text('配对')),
+          PaneItem(icon: const Icon(FluentIcons.globe), title: const Text('代理')),
+          PaneItem(icon: const Icon(FluentIcons.cloud), title: const Text('备份')),
         ],
       ),
     );
