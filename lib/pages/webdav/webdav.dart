@@ -73,7 +73,7 @@ class WebDav {
   }
 
   String _getFileName() {
-    return 'piliplus_settings_${DeviceUtils.platformName}.json';
+    return 'floranopiliplus_settings_${DeviceUtils.platformName}.json';
   }
 
   Future<void> backup() async {
