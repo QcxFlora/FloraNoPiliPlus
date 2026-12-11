@@ -42,6 +42,21 @@ jobs:
                   rm -rf phone/android/app/src/main/res/mipmap-*
                   cp -r phone/assets/icon/res/. phone/android/app/src/main/res/
 
+            # flutter create 生成的 release manifest 不带 INTERNET 权限：
+            # 调试包由 debug/AndroidManifest.xml 补上，release 包没有，一联网就
+            # SocketException。配对全走局域网 HTTP，这两条缺一不可。
+            - name: 注入网络权限
+              run: |
+                  MANIFEST=phone/android/app/src/main/AndroidManifest.xml
+                  perl -0pi -e 's|android:label="Flora 配对"|android:label="Flora 配对"\n        android:usesCleartextTraffic="true"|' "$MANIFEST"
+                  perl -0pi -e 's|</manifest>|    <uses-permission android:name="android.permission.INTERNET"/>\n</manifest>|' "$MANIFEST"
+                  # 注入失败就让构建红掉，别发一个连不上电视的包出去
+                  grep -q 'android.permission.INTERNET' "$MANIFEST" || {
+                      echo "::error::INTERNET 权限注入失败"; exit 1; }
+                  grep -q 'usesCleartextTraffic' "$MANIFEST" || {
+                      echo "::error::明文 HTTP 放行注入失败"; exit 1; }
+                  grep -n 'INTERNET\|usesCleartextTraffic' "$MANIFEST"
+
             - name: 构建
               working-directory: phone
               run: |
