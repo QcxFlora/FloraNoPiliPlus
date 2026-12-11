@@ -69,10 +69,12 @@ class _PhoneHomeState extends State<PhoneHome> {
   @override
   Widget build(BuildContext context) {
     return NavigationView(
-      content: NavigationBody(
-        index: _index,
-        children: const [_PairPage(), _ProxyPage(), _BackupPage()],
-      ),
+      // 直接按索引给内容：fluent_ui 4.18 没有 NavigationBody，用它会导致编译失败
+      content: switch (_index) {
+        0 => const _PairPage(),
+        1 => const _ProxyPage(),
+        _ => const _BackupPage(),
+      },
       pane: NavigationPane(
         selected: _index,
         onChanged: (i) => setState(() => _index = i),
@@ -413,7 +415,7 @@ class Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: FluentTheme.of(context).scaffoldBackgroundColor,
+      color: const Color(0xFF202020),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
