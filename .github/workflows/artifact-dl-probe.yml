@@ -1,7 +1,7 @@
 name: Artifact DL Probe
 
-# 临时诊断：验证 actions/download-artifact@v8 能否从既有 run 下载 artifact。
-# 定位 2026-12-12 两次 Publish Release 失败（v4 下载 5 次重试后失败）的原因。
+# 临时诊断：复刻 build.yml 的「Publish Release」三步（download-artifact v8 → 校验 4 个 APK
+# → softprops 发布），只把最后一步换成 dry_run，用来验证下载链路修复，不产生任何 Release。
 on:
     workflow_dispatch:
 
@@ -13,27 +13,26 @@ jobs:
     probe:
         runs-on: ubuntu-latest
         steps:
-            - name: 用 v8 下载 v0.1.6 的四个 artifact
+            - name: 收集产物（与 build.yml 同版本）
               uses: actions/download-artifact@v8
               with:
                   run-id: 48836070117
                   github-token: ${{ secrets.GITHUB_TOKEN }}
-                  path: dist-v8
+                  path: dist
                   merge-multiple: true
 
-            - name: 用 v4 下载同一批（对照组）
-              id: v4
-              continue-on-error: true
-              uses: actions/download-artifact@v4
-              with:
-                  run-id: 48836070117
-                  github-token: ${{ secrets.GITHUB_TOKEN }}
-                  path: dist-v4
-                  merge-multiple: true
-
-            - name: 列出结果
+            - name: 列出产物
               run: |
-                  echo "== v8 =="; ls -lh dist-v8 || true
-                  echo "== v4 =="; ls -lh dist-v4 || true
-                  echo "v4 outcome: ${{ steps.v4.outcome }}"
-                  du -sh dist-v8 dist-v4 || true
+                  ls -lh dist
+                  n=$(ls -1 dist/*.apk 2>/dev/null | wc -l)
+                  echo "APK 数量: $n"
+                  [ "$n" -eq 4 ] || { echo "::error::期望 4 个 APK，实际 $n 个"; exit 1; }
+
+            - name: Release（dry-run）
+              uses: softprops/action-gh-release@v3
+              with:
+                  tag_name: v0.0.0-probe
+                  name: v0.0.0-probe
+                  body: probe
+                  files: dist/*.apk
+                  dry_run: true

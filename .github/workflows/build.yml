@@ -186,13 +186,21 @@ jobs:
 
         steps:
             - name: 收集产物
-              uses: actions/download-artifact@v4
+              # v4 不认 upload-artifact 的 archive:false（原样文件）产物：
+              # 它会把 APK 当 zip 拆开，53MB 的测试包直接报
+              # "Artifact download failed after 5 retries"，四个 APK 一个都留不下。
+              # v8 才能原样落地。别降回 v4。
+              uses: actions/download-artifact@v8
               with:
                   path: dist
                   merge-multiple: true
 
             - name: 列出产物
-              run: ls -lh dist
+              run: |
+                  ls -lh dist
+                  n=$(ls -1 dist/*.apk 2>/dev/null | wc -l)
+                  echo "APK 数量: $n"
+                  [ "$n" -eq 4 ] || { echo "::error::期望 4 个 APK，实际 $n 个"; exit 1; }
 
             - name: Release
               uses: softprops/action-gh-release@v3
