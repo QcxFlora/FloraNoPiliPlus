@@ -50,6 +50,8 @@ android {
             storePassword = keyProperties.getProperty("storePassword")
             keyAlias = keyProperties.getProperty("keyAlias")
             keyPassword = keyProperties.getProperty("keyPassword")
+            // keytool 生成的是 PKCS12（不是老的 JKS），不写死类型会报 Invalid keystore format
+            storeType = keyProperties.getProperty("storeType") ?: "PKCS12"
             enableV1Signing = true
             enableV2Signing = true
         }

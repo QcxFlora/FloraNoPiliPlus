@@ -1,0 +1,79 @@
+# -*- coding: utf-8 -*-
+"""给 `flutter create` 现场生成的手机端 Android 工程打上「固定签名」。
+
+手机端 `phone/` 只提交 Dart 源码，Android 脚手架由 CI 用 `flutter create` 生成。
+模板默认用 debug 签名，而 CI 每次都是新 runner —— 每次生成的 debug 密钥都不一样，
+结果就是「新包签名和已装的不一致，不能覆盖安装」。
+
+这里把仓库里那把固定的 release 密钥（android/app/flora-release.jks）复制进生成的
+工程，并改 build.gradle.kts 让 release 用它签名。电视端工程本来就读
+`android/key.properties`，两边因此共用同一把签名。
+"""
+from __future__ import annotations
+
+import pathlib
+import shutil
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PHONE = ROOT / "phone"
+KEYSTORE_SRC = ROOT / "android" / "app" / "flora-release.jks"
+
+SNIPPET = """
+    // 固定签名（CI 注入）：与电视端共用 android/app/flora-release.jks，
+    // 保证手机端也能覆盖升级。详见 tools/patch_phone_signing.py
+    val floraKeyProps = java.util.Properties().apply {
+        val f = rootProject.file("key.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    signingConfigs {
+        create("floraRelease") {
+            if (floraKeyProps.getProperty("storeFile") != null) {
+                storeFile = file(floraKeyProps.getProperty("storeFile"))
+                storePassword = floraKeyProps.getProperty("storePassword")
+                keyAlias = floraKeyProps.getProperty("keyAlias")
+                keyPassword = floraKeyProps.getProperty("keyPassword")
+                storeType = floraKeyProps.getProperty("storeType") ?: "PKCS12"
+            }
+        }
+    }
+"""
+
+
+def main() -> int:
+    gradle = PHONE / "android" / "app" / "build.gradle.kts"
+    if not gradle.exists():
+        print(f"找不到 {gradle}（要先 flutter create 生成脚手架）", file=sys.stderr)
+        return 1
+    if not KEYSTORE_SRC.exists():
+        print(f"找不到签名文件 {KEYSTORE_SRC}", file=sys.stderr)
+        return 1
+
+    shutil.copy(KEYSTORE_SRC, PHONE / "android" / "app" / "flora-release.jks")
+    (PHONE / "android" / "key.properties").write_text(
+        "storeFile=flora-release.jks\n"
+        "storePassword=flora2026\n"
+        "keyAlias=flora\n"
+        "keyPassword=flora2026\n"
+        "storeType=PKCS12\n",
+        encoding="utf-8",
+    )
+
+    text = gradle.read_text(encoding="utf-8")
+    if "floraRelease" not in text:
+        marker = "android {"
+        idx = text.index(marker) + len(marker)
+        text = text[:idx] + SNIPPET + text[idx:]
+        text = text.replace(
+            'signingConfig = signingConfigs.getByName("debug")',
+            'signingConfig = signingConfigs.getByName("floraRelease")',
+        )
+        gradle.write_text(text, encoding="utf-8")
+
+    ok = "floraRelease" in gradle.read_text(encoding="utf-8")
+    print("phone signing patched:", ok)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

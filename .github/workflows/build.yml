@@ -159,6 +159,10 @@ jobs:
                       echo "::error::明文 HTTP 放行注入失败"; exit 1; }
                   grep -n 'INTERNET\|usesCleartextTraffic' "$MANIFEST"
 
+            # 手机端也要用固定签名，否则每次构建签名都不一样，装了新版盖不上旧版
+            - name: 固定签名
+              run: python3 tools/patch_phone_signing.py
+
             - name: 构建手机配对端
               working-directory: phone
               run: |
@@ -168,7 +172,6 @@ jobs:
                   mv build/app/outputs/flutter-apk/app-release.apk \
                      ../FloraNoPiliPlus_Phone_universal.apk
                   ls -lh ../FloraNoPiliPlus_Phone_universal.apk
-
             - name: 上传 手机配对端
               uses: actions/upload-artifact@v7
               with:
