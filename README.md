@@ -5,7 +5,7 @@
 
 
 <div align="center">
-    <h1>PiliPlus</h1>
+    <h1>FloraのPiliPlus</h1>
 <div align="center">
 
 中文 | [English](README.en.md)
@@ -14,7 +14,8 @@
 ![GitHub Repo stars](https://img.shields.io/github/stars/bggRGjQaUbCoE/PiliPlus) 
 ![GitHub all releases](https://img.shields.io/github/downloads/bggRGjQaUbCoE/PiliPlus/total) 
 </div>
-    <p>使用Flutter开发的BiliBili第三方客户端</p>
+    <p>使用 Flutter 开发的 BiliBili 第三方客户端 · <b>电视端精简分支</b></p>
+    <p>本仓库 fork 自 <a href="https://github.com/bggRGjQaUbCoE/PiliPlus">PiliPlus</a>，面向通用低性能 Android TV 盒子重构，遵循 GPL-3.0。</p>
     
 <img src="assets/screenshots/510shots_so.png" width="32%" alt="home" />
 <img src="assets/screenshots/174shots_so.png" width="32%" alt="home" />

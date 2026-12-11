@@ -1,7 +1,7 @@
-package com.example.piliplus;
+package com.qcxflora.floranopiliplus;
 
-import static com.example.piliplus.MediaHelper.getCustomRemoteAction;
-import static com.example.piliplus.MediaHelper.getRemoteAction;
+import static com.qcxflora.floranopiliplus.MediaHelper.getCustomRemoteAction;
+import static com.qcxflora.floranopiliplus.MediaHelper.getRemoteAction;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;

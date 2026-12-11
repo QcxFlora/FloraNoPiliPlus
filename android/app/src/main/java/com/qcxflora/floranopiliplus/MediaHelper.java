@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package com.example.piliplus;
+package com.qcxflora.floranopiliplus;
 
 import android.app.PendingIntent;
 import android.app.RemoteAction;
