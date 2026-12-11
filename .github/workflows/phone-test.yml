@@ -1,0 +1,30 @@
+name: Phone Test
+
+# 手机配对端的 widget 测试：不用设备就能验证三个页面能否渲染、
+# 有没有布局异常（Expanded 在无界高度里炸掉之类）。
+on:
+    workflow_dispatch:
+
+jobs:
+    test:
+        name: Widget Test
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+
+        steps:
+            - name: 代码迁出
+              uses: actions/checkout@v7
+
+            - name: 安装Flutter
+              uses: subosito/flutter-action@v2
+              with:
+                  channel: stable
+                  flutter-version-file: pubspec.yaml
+                  cache: true
+
+            - name: 跑测试
+              working-directory: phone
+              run: |
+                  flutter pub get
+                  flutter test --reporter expanded
