@@ -1,58 +1,25 @@
 name: Build
 
+# 电视频道构建：本仓库只有 Android 一个目标平台。
+# 产物（同一个 Release）：
+#   FloraNoPiliPlus_TV_arm64-v8a.apk      电视端 64 位
+#   FloraNoPiliPlus_TV_armeabi-v7a.apk    电视端 32 位
+#   FloraNoPiliPlus_Test_universal.apk    手机测试包，32+64 合包
 on:
-    # pull_request:
-    #     types:
-    #         - opened
-    #         - synchronize
-    #         - reopened
-    #         - ready_for_review
-    #     paths-ignore:
-    #         - "**.md"
     workflow_dispatch:
         inputs:
-            build_android:
-                description: "Build Android"
-                required: false
-                default: true
-                type: boolean
-
-            build_ios:
-                description: "Build iOS"
-                required: false
-                default: true
-                type: boolean
-
-            build_mac:
-                description: "Build Mac"
-                required: false
-                default: true
-                type: boolean
-
-            build_win_x64:
-                description: "Build Win-x64"
-                required: false
-                default: true
-                type: boolean
-
-            build_linux_x64:
-                description: "Build Linux-x64"
-                required: false
-                default: true
-                type: boolean
-
             tag:
-                description: "tag"
+                description: "发布标签（留空则只上传 artifact，不建 Release）"
                 required: false
                 default: ""
                 type: string
 
 jobs:
     android:
-        if: ${{ (github.event_name == 'pull_request' && github.repository == 'bggRGjQaUbCoE/PiliPlus') || github.event.inputs.build_android == 'true' }}
-        name: Release Android
+        name: Build Android
         runs-on: ubuntu-latest
-        permissions: write-all
+        permissions:
+            contents: write
 
         steps:
             - name: 代码迁出
@@ -72,7 +39,6 @@ jobs:
 
             - name: 安装Flutter
               uses: subosito/flutter-action@v2
-              id: flutter-action
               with:
                   channel: stable
                   flutter-version-file: pubspec.yaml
@@ -98,22 +64,34 @@ jobs:
               shell: pwsh
               run: lib/scripts/build.ps1 android
 
-            - name: Flutter Build Release Apk
-              if: ${{ github.event_name == 'workflow_dispatch' }}
-              run: flutter build apk --release --split-per-abi --dart-define-from-file=pili_release.json --no-pub
-
-            - name: Flutter Build Dev Apk
-              if: ${{ github.event_name == 'pull_request' }}
+            # ---------- 电视端：按 ABI 拆分（64 / 32） ----------
+            - name: 构建电视端 APK
               run: |
-                  flutter build apk --release --split-per-abi --android-project-arg dev=1 --no-pub
+                  flutter build apk --release \
+                    --split-per-abi \
+                    --dart-define-from-file=pili_release.json \
+                    --no-pub
 
-            - name: Rename
+            - name: 电视端产物改名
+              shell: bash
               run: |
                   for file in build/app/outputs/flutter-apk/app-*-release.apk; do
                     abi=$(echo "$file" | sed -E 's|.*app-(.*)-release\.apk|\1|')
-                    mv "$file" "FloraNoPiliPlus_android_${{ env.version }}_${abi}.apk"
+                    mv "$file" "FloraNoPiliPlus_TV_${abi}.apk"
                   done
-              shell: bash
+                  ls -lh FloraNoPiliPlus_TV_*.apk
+
+            # ---------- 手机测试包：32 + 64 合并成一个 APK ----------
+            - name: 构建手机测试包（虚拟遥控器 + 屏蔽触控）
+              run: |
+                  flutter build apk --release \
+                    --target-platform android-arm,android-arm64 \
+                    --dart-define=flora.remoteTest=true \
+                    --dart-define-from-file=pili_release.json \
+                    --no-pub
+                  mv build/app/outputs/flutter-apk/app-release.apk \
+                     FloraNoPiliPlus_Test_universal.apk
+                  ls -lh FloraNoPiliPlus_Test_universal.apk
 
             - name: Release
               if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' }}
@@ -122,59 +100,42 @@ jobs:
                   tag_name: ${{ github.event.inputs.tag }}
                   name: ${{ github.event.inputs.tag }}
                   body: |
-                      FloraのPiliPlus 电视端首个可安装版本（方案 A：左侧导航 + 顶部二级 Tab）。
+                      FloraのPiliPlus 电视端构建。
+
+                      | 文件 | 用途 |
+                      |---|---|
+                      | `FloraNoPiliPlus_TV_arm64-v8a.apk` | 电视盒子 64 位（2019 年后的盒子基本都用这个） |
+                      | `FloraNoPiliPlus_TV_armeabi-v7a.apk` | 电视盒子 32 位（老盒子 / 低端芯片） |
+                      | `FloraNoPiliPlus_Test_universal.apk` | 手机测试包，32+64 合包，禁触控 + 虚拟遥控器 |
+
+                      **测试包说明**：界面是电视布局，触控被完全屏蔽，只能用屏幕右下角的虚拟遥控器
+                      （▲▼◀▶ 移动焦点、OK 确认、返回退出）。按键走的是和硬件遥控器同一套 Intent，
+                      所以测出来的焦点问题就是电视上的问题。包名带 `.dev`，可与正式包共存。
 
                       - 目标：通用低性能 Android TV 盒子（minSdk 21）
-                      - 内置遥控器焦点支持：OK 键、卡片描边、焦点自动滚动
-                      - 不含动态取色；备份文件使用 floranopiliplus_ 前缀
-                      - 安装包按 ABI 拆分：电视盒子一般用 arm64-v8a，老盒子用 armeabi-v7a
-                  files: FloraNoPiliPlus_android_*.apk
+                      - 无动态取色；备份文件名统一 `floranopiliplus_` 前缀
+                  files: |
+                      FloraNoPiliPlus_TV_arm64-v8a.apk
+                      FloraNoPiliPlus_TV_armeabi-v7a.apk
+                      FloraNoPiliPlus_Test_universal.apk
 
-            - name: 上传
+            - name: 上传 TV arm64
               uses: actions/upload-artifact@v7
               with:
                   archive: false
-                  name: Android_arm64-v8a
-                  path: FloraNoPiliPlus_android_*_arm64-v8a.apk
+                  name: TV_arm64-v8a
+                  path: FloraNoPiliPlus_TV_arm64-v8a.apk
 
-            - name: 上传
+            - name: 上传 TV armv7
               uses: actions/upload-artifact@v7
               with:
                   archive: false
-                  name: Android_armeabi-v7a
-                  path: FloraNoPiliPlus_android_*_armeabi-v7a.apk
+                  name: TV_armeabi-v7a
+                  path: FloraNoPiliPlus_TV_armeabi-v7a.apk
 
-            - name: 上传
+            - name: 上传 测试包
               uses: actions/upload-artifact@v7
               with:
                   archive: false
-                  name: Android_x86_64
-                  path: FloraNoPiliPlus_android_*_x86_64.apk
-
-    ios:
-        if: ${{ (github.event_name == 'pull_request' && github.repository == 'bggRGjQaUbCoE/PiliPlus') || github.event.inputs.build_ios == 'true' }}
-        uses: ./.github/workflows/ios.yml
-        permissions: write-all
-        with:
-            tag: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || '' }}
-
-    mac:
-        if: ${{ github.event.inputs.build_mac == 'true' }}
-        uses: ./.github/workflows/mac.yml
-        permissions: write-all
-        with:
-            tag: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || '' }}
-
-    win_x64:
-        if: ${{ (github.event_name == 'pull_request' && github.repository == 'bggRGjQaUbCoE/PiliPlus') || github.event.inputs.build_win_x64 == 'true' }}
-        uses: ./.github/workflows/win_x64.yml
-        permissions: write-all
-        with:
-            tag: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || '' }}
-
-    linux_x64:
-        if: ${{ github.event.inputs.build_linux_x64 == 'true' }}
-        uses: ./.github/workflows/linux_x64.yml
-        permissions: write-all
-        with:
-            tag: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || '' }}
+                  name: Test_universal
+                  path: FloraNoPiliPlus_Test_universal.apk
