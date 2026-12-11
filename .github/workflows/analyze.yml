@@ -1,0 +1,28 @@
+name: Analyze
+
+# 临时/辅助：只做静态检查，比编 APK 快得多（2-3 分钟），用来在发版前抓语法和类型错误。
+on:
+    workflow_dispatch:
+
+jobs:
+    analyze:
+        name: flutter analyze
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+
+        steps:
+            - name: 代码迁出
+              uses: actions/checkout@v7
+
+            - name: 安装Flutter
+              uses: subosito/flutter-action@v2
+              with:
+                  channel: stable
+                  flutter-version-file: pubspec.yaml
+                  cache: true
+
+            - name: 解析依赖并分析
+              run: |
+                  flutter pub get
+                  flutter analyze --no-fatal-infos --no-fatal-warnings

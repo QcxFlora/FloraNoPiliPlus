@@ -18,10 +18,12 @@ import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/services/logger.dart';
 import 'package:PiliPlus/services/service_locator.dart';
+import 'package:PiliPlus/utils/boot_guard.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/desktop/calc_window_position.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
+import 'package:PiliPlus/utils/extension/core_palettes_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
 import 'package:PiliPlus/utils/flora_mode.dart';
@@ -39,6 +41,7 @@ import 'package:PiliPlus/utils/tv_test_mode.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:catcher_2/catcher_2.dart';
 import 'package:collection/collection.dart';
+import 'package:dynamic_color/dynamic_color.dart' show DynamicColorPlugin;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
@@ -103,132 +106,180 @@ void main() async {
     return;
   }
   ScaledWidgetsFlutterBinding.ensureInitialized();
-  MediaKit.ensureInitialized();
-  await _initAppPath();
+  // 先把「启动进度」挂到屏幕上。以前初始化全程静默，任何一步抛异常或卡死，
+  // 用户只能看到纯黑屏（启动图是黑底），连卡在哪都不知道。
+  runApp(const BootShell());
+  await _boot();
+}
+
+Future<void> _boot() async {
   try {
-    await GStorage.init();
-  } catch (e) {
-    await Utils.copyText(e.toString(), needToast: false);
-    if (kDebugMode) debugPrint('GStorage init error: $e');
-    DeviceUtils.exitApp();
-  }
-  ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;
-  await Future.wait([
-    _initDownPath(),
-    _initTmpPath(),
-    CacheManager.ensureInitialized(),
-    ?FontUtils.init(),
-  ]);
-  Get
-    ..lazyPut(AccountService.new)
-    ..lazyPut(DownloadService.new);
-  HttpOverrides.global = _CustomHttpOverrides();
-
-  if (PlatformUtils.isMobile) {
-    if (Platform.isAndroid) MaxScreenSize.init();
-    await Future.wait([
-      if (Pref.horizontalScreen) ?fullMode() else ?portraitUpMode(),
-      setupServiceLocator(),
-      if (Platform.isIOS) IOSPipHelper.init(),
-    ]);
-  } else if (Platform.isWindows) {
-    if (await WebViewEnvironment.getAvailableVersion() != null) {
-      webViewEnvironment = await WebViewEnvironment.create(
-        settings: WebViewEnvironmentSettings(
-          userDataFolder: path.join(appSupportDirPath, 'flutter_inappwebview'),
-        ),
-      );
+    Boot.step('初始化播放器（libmpv）');
+    try {
+      MediaKit.ensureInitialized();
+    } catch (e) {
+      // 播放器起不来不该拖死整个界面：设置、配对这些页面还能用
+      Boot.warn('播放器初始化失败：$e');
     }
-  } else if (Platform.isMacOS || Platform.isLinux) {
-    await setupServiceLocator();
-  }
 
-  Request();
-  Request.setCookie();
-  RequestUtils.syncHistoryStatus();
+    Boot.step('初始化应用目录');
+    await _initAppPath();
 
-  SmartDialog.config.toast = SmartConfigToast(displayType: .onlyRefresh);
-
-  FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
-
-  if (PlatformUtils.isMobile) {
-    SystemChrome.setEnabledSystemUIMode(.edgeToEdge);
-    SystemChrome.setSystemUIOverlayStyle(
-      const SystemUiOverlayStyle(
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarDividerColor: Colors.transparent,
-        statusBarColor: Colors.transparent,
-        systemNavigationBarContrastEnforced: false,
-      ),
-    );
-    if (Platform.isAndroid) {
-      FlutterDisplayMode.supported.then((mode) {
-        final String? storageDisplay = GStorage.setting.get(
-          SettingBoxKey.displayMode,
-        );
-        DisplayMode? displayMode;
-        if (storageDisplay != null) {
-          displayMode = mode.firstWhereOrNull(
-            (e) => e.toString() == storageDisplay,
-          );
-        }
-        FlutterDisplayMode.setPreferredMode(displayMode ?? DisplayMode.auto);
-      });
-    } else {
-      ScreenBrightnessPlatform.instance.setAutoReset(false);
+    Boot.step('打开本地存储');
+    try {
+      await GStorage.init();
+    } catch (e) {
+      await Utils.copyText(e.toString(), needToast: false);
+      if (kDebugMode) debugPrint('GStorage init error: $e');
+      rethrow;
     }
-  }
 
-  if (Pref.enableLog) {
-    // 异常捕获 logo记录
-    final customParameters = {
-      'Build Time': DateFormatUtils.format(
-        BuildConfig.buildTime,
-        format: DateFormatUtils.longFormatDs,
-      ),
-      'Commit Hash': BuildConfig.commitHash,
-      'MPV Api Version':
-          '${NativePlayer.apiVersion >> 16}.${NativePlayer.apiVersion & 0xFFFF}',
-    };
-    final fileHandler = await JsonFileHandler.init();
-
-    Catcher2(
-      [?fileHandler, const ConsoleHandler()],
-      const MyApp(),
-      logger: logger,
-      customParameters: customParameters,
-    );
-  } else {
-    runApp(const MyApp());
-  }
-
-  if (PlatformUtils.isDesktop) {
-    final window = WindowManager.instance.getCurrent();
-    if (window != null) {
-      final showTitleBar = Pref.showWindowTitleBar;
-      // macOS 隐藏标题栏时改用 contentUnderTitleBar，保持窗口可拖动
-      final useContentUnderTitleBar = Platform.isMacOS && !showTitleBar;
-      window
-        ..titleBarStyle = useContentUnderTitleBar || showTitleBar
-            ? .normal
-            : .hidden
-        ..isWindowControlButtonsVisible = true
-        ..bounds = calcWindowBounds()
-        ..minimumSize = DeviceUtils.desktopMinSize
-        ..isVisibleInTaskbar = true
-        ..title = Constants.appName;
-      if (useContentUnderTitleBar) window.setContentUnderTitleBar(true);
-      if (Pref.isWindowMaximized) window.maximize();
-      void show([_]) => window
-        ..focus()
-        ..show();
-      switch (WidgetsBinding.instance.schedulerPhase) {
-        case .idle || .postFrameCallbacks:
-          WidgetsBinding.instance.scheduleFrameCallback(show);
-        case .transientCallbacks || .midFrameMicrotasks || .persistentCallbacks:
-          WidgetsBinding.instance.addPostFrameCallback(show);
+    Boot.step('读取系统动态取色');
+    if (Pref.dynamicColor) {
+      try {
+        await MyApp.initPlatformState();
+      } catch (e) {
+        Boot.warn('动态取色不可用：$e');
       }
     }
+
+    ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;
+    Boot.step('预加载目录 / 缓存 / 字体');
+    await Future.wait([
+      _initDownPath(),
+      _initTmpPath(),
+      CacheManager.ensureInitialized(),
+      ?FontUtils.init(),
+    ]);
+    Boot.step('注册后台服务');
+    Get
+      ..lazyPut(AccountService.new)
+      ..lazyPut(DownloadService.new);
+    HttpOverrides.global = _CustomHttpOverrides();
+
+    Boot.step('初始化屏幕方向与服务');
+    if (PlatformUtils.isMobile) {
+      if (Platform.isAndroid) MaxScreenSize.init();
+      await Future.wait([
+        if (Pref.horizontalScreen) ?fullMode() else ?portraitUpMode(),
+        setupServiceLocator(),
+        if (Platform.isIOS) IOSPipHelper.init(),
+      ]);
+    } else if (Platform.isWindows) {
+      if (await WebViewEnvironment.getAvailableVersion() != null) {
+        webViewEnvironment = await WebViewEnvironment.create(
+          settings: WebViewEnvironmentSettings(
+            userDataFolder: path.join(appSupportDirPath, 'flutter_inappwebview'),
+          ),
+        );
+      }
+    } else if (Platform.isMacOS || Platform.isLinux) {
+      await setupServiceLocator();
+    }
+
+    Boot.step('初始化网络');
+    Request();
+    Request.setCookie();
+    RequestUtils.syncHistoryStatus();
+
+    SmartDialog.config.toast = SmartConfigToast(displayType: .onlyRefresh);
+
+    FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
+
+    if (PlatformUtils.isMobile) {
+      SystemChrome.setEnabledSystemUIMode(.edgeToEdge);
+      SystemChrome.setSystemUIOverlayStyle(
+        const SystemUiOverlayStyle(
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarDividerColor: Colors.transparent,
+          statusBarColor: Colors.transparent,
+          systemNavigationBarContrastEnforced: false,
+        ),
+      );
+      if (Platform.isAndroid) {
+        FlutterDisplayMode.supported.then((mode) {
+          final String? storageDisplay = GStorage.setting.get(
+            SettingBoxKey.displayMode,
+          );
+          DisplayMode? displayMode;
+          if (storageDisplay != null) {
+            displayMode = mode.firstWhereOrNull(
+              (e) => e.toString() == storageDisplay,
+            );
+          }
+          FlutterDisplayMode.setPreferredMode(displayMode ?? DisplayMode.auto);
+        });
+      } else {
+        ScreenBrightnessPlatform.instance.setAutoReset(false);
+      }
+    }
+
+    if (Pref.enableLog) {
+      Boot.step('初始化日志与异常捕获');
+      // 异常捕获 logo记录
+      final customParameters = {
+        'Build Time': DateFormatUtils.format(
+          BuildConfig.buildTime,
+          format: DateFormatUtils.longFormatDs,
+        ),
+        'Commit Hash': BuildConfig.commitHash,
+        'MPV Api Version': _mpvApiVersion(),
+      };
+      final fileHandler = await JsonFileHandler.init();
+
+      Catcher2(
+        [?fileHandler, const ConsoleHandler()],
+        const MyApp(),
+        logger: logger,
+        customParameters: customParameters,
+      );
+    } else {
+      Boot.step('进入主界面');
+      runApp(const MyApp());
+    }
+    Boot.done();
+
+    if (PlatformUtils.isDesktop) {
+      final window = WindowManager.instance.getCurrent();
+      if (window != null) {
+        final showTitleBar = Pref.showWindowTitleBar;
+        // macOS 隐藏标题栏时改用 contentUnderTitleBar，保持窗口可拖动
+        final useContentUnderTitleBar = Platform.isMacOS && !showTitleBar;
+        window
+          ..titleBarStyle = useContentUnderTitleBar || showTitleBar
+              ? .normal
+              : .hidden
+          ..isWindowControlButtonsVisible = true
+          ..bounds = calcWindowBounds()
+          ..minimumSize = DeviceUtils.desktopMinSize
+          ..isVisibleInTaskbar = true
+          ..title = Constants.appName;
+        if (useContentUnderTitleBar) window.setContentUnderTitleBar(true);
+        if (Pref.isWindowMaximized) window.maximize();
+        void show([_]) => window
+          ..focus()
+          ..show();
+        switch (WidgetsBinding.instance.schedulerPhase) {
+          case .idle || .postFrameCallbacks:
+            WidgetsBinding.instance.scheduleFrameCallback(show);
+          case .transientCallbacks || .midFrameMicrotasks || .persistentCallbacks:
+            WidgetsBinding.instance.addPostFrameCallback(show);
+        }
+      }
+    }
+  } catch (e, st) {
+    // 任何一步失败都画到屏幕上，别再让用户对着黑屏猜
+    Boot.fail(e, st);
+  }
+}
+
+/// libmpv 没加载成功时读 apiVersion 会抛异常，日志元数据不该因此挂掉
+String _mpvApiVersion() {
+  try {
+    final v = NativePlayer.apiVersion;
+    return '${v >> 16}.${v & 0xFFFF}';
+  } catch (e) {
+    return '不可用（$e）';
   }
 }
 
@@ -263,25 +314,35 @@ void _onBack() {
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
-  static (ThemeData, ThemeData) getAllTheme() {
-    final customColor = Pref.customColor;
-    final brandColor =
-        colorThemeTypes.elementAtOrNull(customColor)?.color ??
-        Color(customColor);
-    final variant = Pref.schemeVariant;
+  static ColorScheme? _light, _dark;
 
-    final lightScheme = brandColor.asColorSchemeSeed(variant, .light);
-    final darkScheme = brandColor.asColorSchemeSeed(variant, .dark);
+  static (ThemeData, ThemeData) getAllTheme() {
+    final dynamicColor = _light != null && _dark != null && Pref.dynamicColor;
+
+    final ColorScheme lightScheme, darkScheme;
+    if (dynamicColor) {
+      lightScheme = _light!;
+      darkScheme = _dark!;
+    } else {
+      final customColor = Pref.customColor;
+      final brandColor =
+          colorThemeTypes.elementAtOrNull(customColor)?.color ??
+          Color(customColor);
+      final variant = Pref.schemeVariant;
+
+      lightScheme = brandColor.asColorSchemeSeed(variant, .light);
+      darkScheme = brandColor.asColorSchemeSeed(variant, .dark);
+    }
 
     return (
       ThemeUtils.lightTheme = ThemeUtils.getThemeData(
         colorScheme: lightScheme,
-        isDynamic: false,
+        isDynamic: dynamicColor,
       ),
       ThemeUtils.darkTheme = ThemeUtils.getThemeData(
         isDark: true,
         colorScheme: darkScheme,
-        isDynamic: false,
+        isDynamic: dynamicColor,
       ),
     );
   }
@@ -374,6 +435,56 @@ class MyApp extends StatelessWidget {
       return TvFocusIndicator(child: wrapped);
     }
     return child;
+  }
+
+  /// from [DynamicColorBuilderState.initPlatformState]
+  ///
+  /// Android 12+ 从系统读壁纸取色；读不到就返回 false，让调用方回落到指定颜色。
+  static Future<bool> initPlatformState() async {
+    if (_light != null || _dark != null) return true;
+    // Platform messages may fail, so we use a try/catch PlatformException.
+    try {
+      final colors = await DynamicColorPlugin.channel.invokeMethod(
+        DynamicColorPlugin.methodName,
+      );
+
+      if (colors != null) {
+        final corePalettes = CorePalettesExt.fromList(colors.toList());
+        if (kDebugMode) {
+          debugPrint('dynamic_color: Core palette detected.');
+        }
+        _light = corePalettes.toColorScheme();
+        _dark = corePalettes.toColorScheme(brightness: Brightness.dark);
+        return true;
+      }
+    } on PlatformException {
+      if (kDebugMode) {
+        debugPrint('dynamic_color: Failed to obtain core palette.');
+      }
+    }
+
+    try {
+      final Color? accentColor = await DynamicColorPlugin.getAccentColor();
+
+      if (accentColor != null) {
+        if (kDebugMode) {
+          debugPrint('dynamic_color: Accent color detected.');
+        }
+        final variant = Pref.schemeVariant;
+        _light = accentColor.asColorSchemeSeed(variant, .light);
+        _dark = accentColor.asColorSchemeSeed(variant, .dark);
+        return true;
+      }
+    } on PlatformException {
+      if (kDebugMode) {
+        debugPrint('dynamic_color: Failed to obtain accent color.');
+      }
+    }
+    if (kDebugMode) {
+      debugPrint('dynamic_color: Dynamic color not detected on this device.');
+    }
+    GStorage.setting.put(SettingBoxKey.dynamicColor, false);
+    return false;
   }
 }
 
