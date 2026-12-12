@@ -708,11 +708,11 @@ abstract final class Pref {
 
   /// 界面缩放（越大界面越大，见 lib/common/widgets/scale_app.dart）。
   ///
-  /// 电视端默认 **0.85**：走「桌面端」思路——界面小、一屏内容多，
-  /// 而不是把手机 UI 等比放大。这个值是写死的常量，不按屏幕尺寸/DPI 自动算，
-  /// 觉得不合适就去 设置 → 界面缩放 里调。
+  /// **电视端与手机端同一个值（1.0）**：尺寸是一套写死的常量，不按屏幕尺寸、
+  /// DPI 或设备类型自动换算。这样手机上的电视测试包和电视上看到的完全一致。
+  /// 想改大小去 设置 → 界面缩放 调，改一次两边一起变。
   static double get uiScale =>
-      _setting.get(SettingBoxKey.uiScale, defaultValue: PlatformUtils.isTv ? 0.85 : 1.0);
+      _setting.get(SettingBoxKey.uiScale, defaultValue: 1.0);
 
   static bool get dynamicsWaterfallFlow => _setting.get(
     SettingBoxKey.dynamicsWaterfallFlow,
