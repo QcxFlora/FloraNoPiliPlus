@@ -67,13 +67,18 @@ class _TvFocusIndicatorState extends State<TvFocusIndicator> {
     // 先画在当前位置，避免等滚动动画结束才出现（那样会明显滞后）
     _measure(node);
 
-    // 焦点移出可视区域时把列表滚过来。没有可滚动祖先时这是空操作。
+    // 已经舒舒服服在可视区里就别动——否则每次焦点变化都会把列表"吸"到固定位置，
+    // 相邻卡片之间来回按方向键时画面会一直抖。
+    if (_isComfortablyVisible(context)) return;
+
+    // 需要滚动时，让焦点停在视口 35%（纵向）/ 25%（横向）处，
+    // 而不是贴着上下边缘——遥控器长按连发时视线才追得上。
+    final axis = Scrollable.maybeOf(context)?.position.axis ?? Axis.vertical;
     Scrollable.ensureVisible(
       context,
-      alignment: 0.5,
+      alignment: axis == Axis.vertical ? 0.35 : 0.25,
       duration: const Duration(milliseconds: 160),
       curve: Curves.easeOut,
-      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
     ).then<void>(
       (_) {},
       // 页面在滚动动画结束前被销毁时会抛 ScrollPosition disposed，忽略即可
@@ -85,6 +90,32 @@ class _TvFocusIndicatorState extends State<TvFocusIndicator> {
         if (mounted) _measure(node);
       });
     });
+  }
+
+  /// 焦点是否已经"舒服地"落在可视区里（四周留 12% 边距）。
+  ///
+  /// 留边距是为了让用户知道「上面/下面还有内容」，同时避免贴边。
+  bool _isComfortablyVisible(BuildContext context) {
+    final scrollable = Scrollable.maybeOf(context);
+    if (scrollable == null) return true; // 没有可滚动祖先，不用滚
+    final viewport = scrollable.context.findRenderObject();
+    final renderObject = context.findRenderObject();
+    if (viewport is! RenderBox ||
+        renderObject is! RenderBox ||
+        !viewport.hasSize ||
+        !renderObject.hasSize) {
+      return true; // 拿不到尺寸时宁可不滚
+    }
+    final viewRect =
+        viewport.localToGlobal(Offset.zero) & viewport.size;
+    final itemRect =
+        renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    final marginX = viewRect.width * 0.12;
+    final marginY = viewRect.height * 0.12;
+    return itemRect.top >= viewRect.top + marginY &&
+        itemRect.bottom <= viewRect.bottom - marginY &&
+        itemRect.left >= viewRect.left + marginX &&
+        itemRect.right <= viewRect.right - marginX;
   }
 
   void _measure(FocusNode node) {

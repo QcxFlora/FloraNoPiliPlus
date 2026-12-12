@@ -13,6 +13,7 @@ import 'package:PiliPlus/pages/search/widgets/hot_keyword.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/utils/em.dart' show Em;
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
@@ -116,14 +117,19 @@ class _SearchPageState extends State<SearchPage> {
       const SizedBox(width: 10),
     ],
     title: TextField(
-      autofocus: true,
+      // 电视端不自动聚焦输入框：遥控器没有软键盘，一进来就卡在输入框里出不去。
+      // 不自动聚焦时焦点会落到下面的历史/热搜一栏，可以直接用方向键选词搜索；
+      // 插了 USB 键盘的用户仍然可以手动切到输入框打字。
+      autofocus: !PlatformUtils.isTv,
       focusNode: _searchController.searchFocusNode,
       controller: _searchController.controller,
       textInputAction: TextInputAction.search,
       onChanged: _searchController.onChange,
       decoration: InputDecoration(
         visualDensity: .standard,
-        hintText: _searchController.hintText ?? '搜索',
+        hintText: PlatformUtils.isTv
+            ? '方向键选历史/热搜，或用手机配对端搜索'
+            : (_searchController.hintText ?? '搜索'),
         border: InputBorder.none,
       ),
       onSubmitted: (value) => _searchController.submit(),

@@ -55,10 +55,22 @@ jobs:
             # ---------- 电视端：按 ABI 拆分 ----------
             - name: 构建电视端 APK
               run: |
-                  flutter build apk --release \
-                    --split-per-abi \
-                    --dart-define-from-file=pili_release.json \
-                    --no-pub
+                  # Maven Central 经常对 CI 返回 429（限流），不是代码问题。
+                  # 包一层重试，别让一次限流白跑十几分钟构建。
+                  for attempt in 1 2 3; do
+                    if flutter build apk --release \
+                      --split-per-abi \
+                      --dart-define-from-file=pili_release.json \
+                      --no-pub; then
+                      break
+                    fi
+                    if [ "$attempt" = 3 ]; then
+                      echo "::error::构建在 3 次重试后仍失败"
+                      exit 1
+                    fi
+                    echo "第 $attempt 次失败，90 秒后重试（多为 Maven 429 限流）"
+                    sleep 90
+                  done
 
             - name: 电视端产物改名
               shell: bash
@@ -72,11 +84,23 @@ jobs:
             # ---------- 手机测试包：32 + 64 合包 ----------
             - name: 构建手机测试包
               run: |
-                  flutter build apk --release \
-                    --target-platform android-arm,android-arm64 \
-                    --dart-define=flora.remoteTest=true \
-                    --dart-define-from-file=pili_release.json \
-                    --no-pub
+                  # Maven Central 经常对 CI 返回 429（限流），不是代码问题。
+                  # 包一层重试，别让一次限流白跑十几分钟构建。
+                  for attempt in 1 2 3; do
+                    if flutter build apk --release \
+                      --target-platform android-arm,android-arm64 \
+                      --dart-define=flora.remoteTest=true \
+                      --dart-define-from-file=pili_release.json \
+                      --no-pub; then
+                      break
+                    fi
+                    if [ "$attempt" = 3 ]; then
+                      echo "::error::构建在 3 次重试后仍失败"
+                      exit 1
+                    fi
+                    echo "第 $attempt 次失败，90 秒后重试（多为 Maven 429 限流）"
+                    sleep 90
+                  done
                   mv build/app/outputs/flutter-apk/app-release.apk \
                      FloraNoPiliPlus_Test_universal.apk
                   ls -lh FloraNoPiliPlus_Test_universal.apk
@@ -167,8 +191,20 @@ jobs:
               working-directory: phone
               run: |
                   flutter pub get
-                  flutter build apk --release \
-                    --target-platform android-arm,android-arm64
+                  # Maven Central 经常对 CI 返回 429（限流），不是代码问题。
+                  # 包一层重试，别让一次限流白跑十几分钟构建。
+                  for attempt in 1 2 3; do
+                    if flutter build apk --release \
+                      --target-platform android-arm,android-arm64; then
+                      break
+                    fi
+                    if [ "$attempt" = 3 ]; then
+                      echo "::error::构建在 3 次重试后仍失败"
+                      exit 1
+                    fi
+                    echo "第 $attempt 次失败，90 秒后重试（多为 Maven 429 限流）"
+                    sleep 90
+                  done
                   mv build/app/outputs/flutter-apk/app-release.apk \
                      ../FloraNoPiliPlus_Phone_universal.apk
                   ls -lh ../FloraNoPiliPlus_Phone_universal.apk
