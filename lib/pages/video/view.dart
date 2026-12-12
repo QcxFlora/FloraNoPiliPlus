@@ -1304,7 +1304,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     final ctr = videoDetailController;
     final data = ctr.data;
     final formats = data.supportFormats;
-    final available = data.dash?.video?.availableVideoQualities;
+    // 不用 BaseItemExt.availableVideoQualities，避免依赖 extension 的 import
+    final available = data.dash?.video?.map((e) => e.id).toSet();
     final currentQa = ctr.currentVideoQa.value;
     if (formats == null || available == null || currentQa == null) {
       SmartDialog.showToast('当前视频不支持切换清晰度');

@@ -73,13 +73,6 @@ abstract final class ThemeUtils {
       iconTheme: PlatformUtils.isTv
           ? IconThemeData(size: 26, color: colorScheme.onSurface)
           : null,
-      listTileTheme: PlatformUtils.isTv
-          ? const ListTileThemeData(
-              minVerticalPadding: 14,
-              horizontalTitleGap: 18,
-              contentPadding: EdgeInsets.symmetric(horizontal: 20),
-            )
-          : null,
       visualDensity: PlatformUtils.isTv
           ? const VisualDensity(horizontal: 1, vertical: 1)
           : null,
@@ -174,7 +167,15 @@ abstract final class ThemeUtils {
         shape: Border(),
         collapsedShape: Border(),
       ),
-      listTileTheme: const ListTileThemeData(controlAffinity: .leading),
+      // 电视端行高/间距加大（与 controlAffinity 合并在这里，避免重复声明被覆盖）
+      listTileTheme: ListTileThemeData(
+        controlAffinity: .leading,
+        minVerticalPadding: PlatformUtils.isTv ? 14 : null,
+        horizontalTitleGap: PlatformUtils.isTv ? 18 : null,
+        contentPadding: PlatformUtils.isTv
+            ? const EdgeInsets.symmetric(horizontal: 20)
+            : null,
+      ),
       filledButtonTheme: const FilledButtonThemeData(
         style: ButtonStyle(
           shadowColor: WidgetStatePropertyAll(Colors.transparent),
