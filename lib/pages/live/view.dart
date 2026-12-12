@@ -8,9 +8,11 @@ import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_pinned_header.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/card_data_list_item.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/card_list.dart';
+import 'package:PiliPlus/models_new/live/live_second_list/tag.dart';
 import 'package:PiliPlus/pages/live/controller.dart';
 import 'package:PiliPlus/pages/live/widgets/live_item_app.dart';
 import 'package:PiliPlus/pages/live/widgets/sliver_pinned_header.dart';
@@ -52,7 +54,8 @@ class _LivePageState extends State<LivePage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return Container(
+    final inTvBrowse = TvBrowseScope.maybeOf(context) != null;
+    final feed = Container(
       clipBehavior: Clip.hardEdge,
       margin: const EdgeInsets.symmetric(horizontal: Style.safeSpace),
       decoration: const BoxDecoration(borderRadius: Style.mdRadius),
@@ -63,14 +66,74 @@ class _LivePageState extends State<LivePage>
           controller: controller.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            Obx(() => _buildTop(controller.topState.value)),
-            Obx(() => _buildBody(controller.loadingState.value)),
+            Obx(() {
+              final top = controller.topState.value;
+              return inTvBrowse ? _buildTvFollow(top.first) : _buildTop(top);
+            }),
+            Obx(() {
+              final body = _buildBody(
+                controller.loadingState.value,
+                inTvBrowse: inTvBrowse,
+              );
+              if (!inTvBrowse) return body;
+              return SliverLayoutBuilder(
+                builder: (_, constraints) {
+                  // The follow panel is the only sliver before the TV list.
+                  controller.onTopHeightChanged(
+                    constraints.precedingScrollExtent,
+                  );
+                  return body;
+                },
+              );
+            }),
             const SliverPadding(padding: .only(bottom: 100)),
           ],
         ),
       ),
     );
+    if (!inTvBrowse) return feed;
+    return Column(
+      children: [
+        Obx(_buildTvBar),
+        Expanded(child: feed),
+      ],
+    );
   }
+
+  Widget _buildTvBar() {
+    final list =
+        controller.topState.value.second?.cardData?.areaEntranceV3?.list;
+    final areaIndex = controller.areaIndex.value;
+    // Index 0 is 推荐; all other indices refer to the unfiltered API list + 1.
+    final areas = <({int sourceIndex, String label, CardLiveItem? item})>[
+      (sourceIndex: 0, label: '推荐', item: null),
+      for (final (index, item) in (list ?? const <CardLiveItem>[]).indexed)
+        if (item.title?.trim() case final String label when label.isNotEmpty)
+          (sourceIndex: index + 1, label: label, item: item),
+    ];
+    final showTabs = areas.length > 1 || areaIndex != 0;
+    return TvBrowseBar(
+      title: '直播',
+      tabs: showTabs ? areas.map((area) => area.label).toList() : const [],
+      selectedIndex: areas.indexWhere((area) => area.sourceIndex == areaIndex),
+      onSelected: (index) {
+        final area = areas[index];
+        controller.onSelectArea(area.sourceIndex, area.item);
+      },
+      actions: Row(mainAxisSize: .min, children: _buildAreaActions(size: 34)),
+    );
+  }
+
+  Widget _buildTvFollow(LiveCardList? follow) => SliverToBoxAdapter(
+    child: follow == null
+        ? null
+        : Material(
+            type: .transparency,
+            child: Column(
+              children: _buildFollowList(follow, inTvBrowse: true).toList(),
+            ),
+          ),
+  );
 
   Widget _buildTop(Pair<LiveCardList?, LiveCardList?> data) {
     final list = data.second?.cardData?.areaEntranceV3?.list;
@@ -85,9 +148,7 @@ class _LivePageState extends State<LivePage>
         areaHeight: areaHeight + 16 /* padding */,
         backgroundColor: colorScheme.surface,
         callback: controller.onTopHeightChanged,
-        child: Column(
-          children: [..._buildFollowList(follow), area],
-        ),
+        child: Column(children: [..._buildFollowList(follow), area]),
       );
     }
 
@@ -129,10 +190,8 @@ class _LivePageState extends State<LivePage>
                       textColor: isCurr
                           ? colorScheme.onSecondaryContainer
                           : null,
-                      onTap: (_) => controller.onSelectArea(
-                        index,
-                        isFirst ? null : item,
-                      ),
+                      onTap: (_) =>
+                          controller.onSelectArea(index, isFirst ? null : item),
                     );
                   },
                   itemCount: list.length + 1,
@@ -140,48 +199,51 @@ class _LivePageState extends State<LivePage>
               }),
             ),
           ),
-          iconButton(
-            size: 26,
-            iconSize: 18,
-            context: context,
-            tooltip: '切换${controller.showFirstFrame ? '封面' : '首帧'}',
-            icon: controller.showFirstFrame
-                ? const Icon(MdiIcons.alphaFBox)
-                : const Icon(MdiIcons.image),
-            onPressed: () {
-              controller.showFirstFrame = !controller.showFirstFrame;
-              setState(() {});
-            },
-          ),
-          const SizedBox(width: 8),
-          iconButton(
-            size: 26,
-            iconSize: 16,
-            context: context,
-            tooltip: '游戏赛事',
-            icon: const Icon(Icons.gamepad),
-            onPressed: () => Get.toNamed(
-              '/webview',
-              parameters: {
-                'uaType': 'mob',
-                'url':
-                    'https://www.bilibili.com/h5/match/data/home?navhide=1&${ThemeUtils.themeUrl(colorScheme.isDark)}',
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          iconButton(
-            size: 26,
-            iconSize: 16,
-            context: context,
-            tooltip: '全部标签',
-            icon: const Icon(Icons.widgets),
-            onPressed: () => Get.to(const LiveAreaPage()),
-          ),
+          ..._buildAreaActions(size: 26),
         ],
       ),
     );
   }
+
+  List<Widget> _buildAreaActions({required double size}) => [
+    iconButton(
+      size: size,
+      iconSize: 18,
+      context: context,
+      tooltip: '切换${controller.showFirstFrame ? '封面' : '首帧'}',
+      icon: controller.showFirstFrame
+          ? const Icon(MdiIcons.alphaFBox)
+          : const Icon(MdiIcons.image),
+      onPressed: () {
+        setState(() => controller.showFirstFrame = !controller.showFirstFrame);
+      },
+    ),
+    const SizedBox(width: 8),
+    iconButton(
+      size: size,
+      iconSize: 16,
+      context: context,
+      tooltip: '游戏赛事',
+      icon: const Icon(Icons.gamepad),
+      onPressed: () => Get.toNamed(
+        '/webview',
+        parameters: {
+          'uaType': 'mob',
+          'url':
+              'https://www.bilibili.com/h5/match/data/home?navhide=1&${ThemeUtils.themeUrl(colorScheme.isDark)}',
+        },
+      ),
+    ),
+    const SizedBox(width: 8),
+    iconButton(
+      size: size,
+      iconSize: 16,
+      context: context,
+      tooltip: '全部标签',
+      icon: const Icon(Icons.widgets),
+      onPressed: () => Get.to(const LiveAreaPage()),
+    ),
+  ];
 
   late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
     mainAxisSpacing: Style.cardSpace,
@@ -191,7 +253,10 @@ class _LivePageState extends State<LivePage>
     mainAxisExtent: textScaler.scale(90),
   );
 
-  Widget _buildBody(LoadingState<List?> loadingState) {
+  Widget _buildBody(
+    LoadingState<List?> loadingState, {
+    required bool inTvBrowse,
+  }) {
     return switch (loadingState) {
       Loading() => SliverPadding(
         padding: const .only(top: Style.cardSpace),
@@ -206,41 +271,7 @@ class _LivePageState extends State<LivePage>
       Success(:final response) => SliverMainAxisGroup(
         slivers: [
           if (controller.newTags case final newTags? when newTags.isNotEmpty)
-            SliverPinnedHeader(
-              backgroundColor: colorScheme.surface,
-              child: SizedBox(
-                // 8+10+13*textScaler
-                height: 18.0 + textScaler.scale(13),
-                child: Obx(() {
-                  final tagIndex = controller.tagIndex.value;
-                  return ListView.separated(
-                    scrollDirection: .horizontal,
-                    padding: const .only(bottom: 8),
-                    separatorBuilder: (_, _) => const SizedBox(width: 12),
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    itemBuilder: (context, index) {
-                      final item = newTags[index];
-                      final isCurr = index == tagIndex;
-                      return SearchText(
-                        height: 1,
-                        fontSize: 13,
-                        padding: const .symmetric(horizontal: 8, vertical: 5),
-                        text: item.name!,
-                        bgColor: isCurr
-                            ? colorScheme.secondaryContainer
-                            : Colors.transparent,
-                        textColor: isCurr
-                            ? colorScheme.onSecondaryContainer
-                            : null,
-                        onTap: (value) =>
-                            controller.onSelectTag(index, item.sortType),
-                      );
-                    },
-                    itemCount: newTags.length,
-                  );
-                }),
-              ),
-            ),
+            _buildTags(newTags, inTvBrowse: inTvBrowse),
           response != null && response.isNotEmpty
               ? SliverGrid.builder(
                   gridDelegate: gridDelegate,
@@ -272,7 +303,67 @@ class _LivePageState extends State<LivePage>
     };
   }
 
-  Iterable<Widget> _buildFollowList(LiveCardList item) sync* {
+  Widget _buildTags(List<LiveSecondTag> tags, {required bool inTvBrowse}) {
+    final visibleIndices = [
+      for (final (index, tag) in tags.indexed)
+        if (!inTvBrowse || tag.name?.trim().isNotEmpty == true) index,
+    ];
+    if (visibleIndices.isEmpty) return const SliverToBoxAdapter();
+
+    return SliverPinnedHeader(
+      backgroundColor: colorScheme.surface,
+      child: SizedBox(
+        // 8+10+13*textScaler
+        height: 18.0 + textScaler.scale(13),
+        child: Obx(() {
+          final tagIndex = controller.tagIndex.value;
+          Widget buildTag(int visibleIndex) {
+            final index = visibleIndices[visibleIndex];
+            final item = tags[index];
+            final isCurr = index == tagIndex;
+            return SearchText(
+              key: inTvBrowse
+                  ? ValueKey((index, item.name, item.sortType))
+                  : null,
+              height: 1,
+              fontSize: 13,
+              padding: const .symmetric(horizontal: 8, vertical: 5),
+              text: inTvBrowse ? item.name!.trim() : item.name!,
+              bgColor: isCurr
+                  ? colorScheme.secondaryContainer
+                  : Colors.transparent,
+              textColor: isCurr ? colorScheme.onSecondaryContainer : null,
+              onTap: (_) => controller.onSelectTag(index, item.sortType),
+            );
+          }
+
+          if (inTvBrowse) {
+            return SingleChildScrollView(
+              scrollDirection: .horizontal,
+              padding: const .only(bottom: 8),
+              child: Row(
+                spacing: 12,
+                children: List.generate(visibleIndices.length, buildTag),
+              ),
+            );
+          }
+          return ListView.separated(
+            scrollDirection: .horizontal,
+            padding: const .only(bottom: 8),
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            physics: const AlwaysScrollableScrollPhysics(),
+            itemBuilder: (_, index) => buildTag(index),
+            itemCount: visibleIndices.length,
+          );
+        }),
+      ),
+    );
+  }
+
+  Iterable<Widget> _buildFollowList(
+    LiveCardList item, {
+    bool inTvBrowse = false,
+  }) sync* {
     final totalCount = item.cardData?.myIdolV1?.extraInfo?.totalCount ?? 0;
     final list = item.cardData?.myIdolV1?.list;
     final hasFollow = list != null && list.isNotEmpty;
@@ -289,37 +380,38 @@ class _LivePageState extends State<LivePage>
                 const TextSpan(text: '我的关注  '),
                 TextSpan(
                   text: totalCount.toString(),
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: colorScheme.primary,
-                  ),
+                  style: TextStyle(fontSize: 13, color: colorScheme.primary),
                 ),
                 TextSpan(
                   text: '人正在直播',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: colorScheme.outline,
-                  ),
+                  style: TextStyle(fontSize: 13, color: colorScheme.outline),
                 ),
               ],
             ),
           ),
-          moreTextButton(
-            onTap: () => Get.to(const LiveFollowPage()),
-            color: colorScheme.outline,
-          ),
+          if (inTvBrowse)
+            TextButton(
+              onPressed: () => Get.to(const LiveFollowPage()),
+              child: const Text('查看更多'),
+            )
+          else
+            moreTextButton(
+              onTap: () => Get.to(const LiveFollowPage()),
+              color: colorScheme.outline,
+            ),
         ],
       ),
     );
     if (hasFollow) {
-      yield _buildFollowBody(list, totalCount);
+      yield _buildFollowBody(list, totalCount, inTvBrowse: inTvBrowse);
     }
   }
 
   Widget _buildFollowBody(
     List<CardLiveItem> followList,
-    int totalCount,
-  ) {
+    int totalCount, {
+    required bool inTvBrowse,
+  }) {
     final listLength = followList.length;
     return SizedBox(
       // 3+4+45+6+2+12*textScaler
@@ -334,71 +426,102 @@ class _LivePageState extends State<LivePage>
             itemCount: totalCount > listLength ? listLength + 1 : listLength,
             itemBuilder: (context, index) {
               if (index == listLength) {
+                void openFollow() {
+                  Get.to(const LiveFollowPage());
+                }
+
+                final arrow = Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    shape: .circle,
+                    color: colorScheme.onInverseSurface,
+                  ),
+                  child: Icon(
+                    Icons.keyboard_arrow_right,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                );
                 return Align(
                   alignment: const Alignment(0, -0.3),
-                  child: GestureDetector(
-                    onTap: () => Get.to(const LiveFollowPage()),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        shape: .circle,
-                        color: colorScheme.onInverseSurface,
-                      ),
-                      child: Icon(
-                        Icons.keyboard_arrow_right,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
+                  child: inTvBrowse
+                      ? Tooltip(
+                          message: '查看更多',
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: openFollow,
+                            child: arrow,
+                          ),
+                        )
+                      : GestureDetector(onTap: openFollow, child: arrow),
                 );
               }
               final item = followList[index];
+              void openRoom() {
+                PageUtils.toLiveRoom(item.roomid);
+              }
+
+              void openProfile() {
+                Get.toNamed('/member?mid=${item.uid}');
+              }
+
+              void onLongPress() {
+                Feedback.forLongPress(context);
+                openProfile();
+              }
+
+              final avatar = Column(
+                spacing: 6,
+                mainAxisSize: .min,
+                children: [
+                  Container(
+                    padding: const .all(2),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        width: 1.5,
+                        color: colorScheme.primary,
+                        strokeAlign: BorderSide.strokeAlignInside,
+                      ),
+                      shape: .circle,
+                    ),
+                    child: NetworkImgLayer(
+                      type: .avatar,
+                      width: 45,
+                      height: 45,
+                      src: item.face,
+                    ),
+                  ),
+                  Text(
+                    item.uname!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, height: 1),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              );
+              final onSecondaryTap = PlatformUtils.isMobile
+                  ? null
+                  : openProfile;
               return Padding(
+                key: inTvBrowse ? ValueKey((item.roomid, item.uid)) : null,
                 padding: const .only(right: 5),
                 child: SizedBox(
                   width: 65,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => PageUtils.toLiveRoom(item.roomid),
-                    onLongPress: () {
-                      Feedback.forLongPress(context);
-                      Get.toNamed('/member?mid=${item.uid}');
-                    },
-                    onSecondaryTap: PlatformUtils.isMobile
-                        ? null
-                        : () => Get.toNamed('/member?mid=${item.uid}'),
-                    child: Column(
-                      spacing: 6,
-                      mainAxisSize: .min,
-                      children: [
-                        Container(
-                          padding: const .all(2),
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              width: 1.5,
-                              color: colorScheme.primary,
-                              strokeAlign: BorderSide.strokeAlignInside,
-                            ),
-                            shape: .circle,
-                          ),
-                          child: NetworkImgLayer(
-                            type: .avatar,
-                            width: 45,
-                            height: 45,
-                            src: item.face,
-                          ),
+                  child: inTvBrowse
+                      ? InkWell(
+                          onTap: openRoom,
+                          onLongPress: onLongPress,
+                          onSecondaryTap: onSecondaryTap,
+                          child: avatar,
+                        )
+                      : GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: openRoom,
+                          onLongPress: onLongPress,
+                          onSecondaryTap: onSecondaryTap,
+                          child: avatar,
                         ),
-                        Text(
-                          item.uname!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12, height: 1),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
               );
             },

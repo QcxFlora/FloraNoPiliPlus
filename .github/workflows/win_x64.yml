@@ -1,85 +1,86 @@
-name: Build for Windows x64
+name: Windows x64 portable ZIP
 
 on:
   workflow_call:
-    inputs:
-      tag:
-        description: "tag"
-        required: false
-        default: ""
-        type: string
   workflow_dispatch:
+  push:
+    branches:
+      - test/windows-x64-portable
+
+permissions:
+  contents: read
 
 jobs:
   build-windows-app:
-    name: Release Windows x64
-    runs-on: windows-latest
+    runs-on: windows-2022 # Standard GitHub-hosted x64 image.
+    defaults:
+      run:
+        shell: pwsh
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Setup flutter
-        uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          architecture: x64
           flutter-version-file: pubspec.yaml
 
-      - name: Add fastforge and Inno Setup
+      - name: Prepare Windows runner
         run: |
-          dart pub global activate fastforge
-          choco install innosetup
+          if ($env:RUNNER_ARCH -ne 'X64') { throw 'Expected an x64 runner' }
+          if (-not (Test-Path windows/CMakeLists.txt -PathType Leaf)) {
+            $template = Join-Path $env:RUNNER_TEMP 'flora-windows-template'
+            flutter create --platforms=windows --project-name=flora_no_pili_plus --no-pub $template
+            if ($LASTEXITCODE -ne 0) { throw 'Windows runner generation failed' }
+            New-Item windows -ItemType Directory -Force | Out-Null
+            Copy-Item "$template/windows/*" windows -Recurse -Force
+          }
+          Get-Command nuget -ErrorAction Stop | Out-Null # Required by flutter_inappwebview_windows.
 
-      - name: Add Chinese language file for Inno Setup
+      - name: Apply project Flutter and package patches
         run: |
-          Copy-Item "windows/packaging/exe/ChineseSimplified.isl" "C:\Program Files (x86)\Inno Setup 6\Languages\ChineseSimplified.isl"
-        shell: pwsh
+          # patch.ps1 uses this Windows pub cache directly and runs flutter pub get.
+          $env:PUB_CACHE = Join-Path $env:LOCALAPPDATA 'Pub/Cache'
+          & ./lib/scripts/patch.ps1 windows
 
-      - name: Set and Extract version
-        shell: pwsh
-        run: lib/scripts/build.ps1
-
-      - name: Apply Patch
-        shell: pwsh
-        run: lib/scripts/patch.ps1 windows
-
-      - name: Build Windows
+      - name: Build native Windows x64 app
         run: |
-          fastforge package --platform windows --targets exe --flutter-build-args="dart-define-from-file=pili_release.json,no-pub" --skip-clean
+          $helpText = flutter build windows --help --verbose | Out-String
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect Flutter Windows build options' }
+          $buildFlags = @('--release', '--no-pub', '--dart-define=flora.mode=tv', '--dart-define=flora.windowsTest=true', "--dart-define=pili.hash=$env:GITHUB_SHA")
+          # Some Flutter versions choose Windows target architecture solely from the host.
+          if ($helpText -match '--target-platform\b') { $buildFlags += '--target-platform=windows-x64' }
+          flutter build windows @buildFlags
+          if ($LASTEXITCODE -ne 0) { throw 'Windows x64 build failed' }
 
-      - name: Prepare Upload
+      - name: Include app-local runtime DLLs
         run: |
-          mkdir -p Release/PiliPlus-Win
-          mkdir -p PiliPlus-Win-Setup
-          mv build/windows/x64/runner/Release/* Release/PiliPlus-Win/
-          mv dist/**/*.exe PiliPlus-Win-Setup/PiliPlus_windows_${{env.version}}_x64_setup.exe
+          $bundle = 'build/windows/x64/runner/Release'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
+          if (-not $vs) { throw 'Visual C++ redistributable files were not found' }
+          $redist = Get-ChildItem -LiteralPath (Join-Path $vs 'VC/Redist/MSVC') -Directory |
+            Where-Object { Test-Path (Join-Path $_.FullName 'x64/Microsoft.VC143.CRT') } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1
+          if (-not $redist) { throw 'Visual C++ x64 app-local CRT was not found' }
+          Copy-Item (Join-Path $redist.FullName 'x64/Microsoft.VC143.CRT/*.dll') $bundle
+          $loader = Join-Path $bundle 'WebView2Loader.dll'
+          if (-not (Test-Path -LiteralPath $loader -PathType Leaf)) {
+            $webView = 'build/windows/x64/packages/Microsoft.Web.WebView2/build/native/x64/WebView2Loader.dll'
+            Copy-Item -LiteralPath $webView -Destination $loader
+          }
 
-      - name: Compress
+      - name: Package and verify portable ZIP
         run: |
-          Compress-Archive -Path "Release/PiliPlus-Win" -DestinationPath "PiliPlus_windows_${{env.version}}_x64_portable.zip"
-        shell: pwsh
+          & ./tools/windows_package.ps1 -Bundle build/windows/x64/runner/Release -Zip (Join-Path $env:RUNNER_TEMP 'FloraNoPiliPlus_Windows_x64.zip')
 
-      - name: Release
-        if: ${{ github.event.inputs.tag != '' }}
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ github.event.inputs.tag }}
-          name: ${{ github.event.inputs.tag }}
-          files: |
-            PiliPlus_windows_*.zip
-            PiliPlus-Win-Setup/PiliPlus_windows_*.exe
-
-      - name: Upload windows file release
+      - name: Upload ZIP to this Actions run
         uses: actions/upload-artifact@v7
         with:
           archive: false
-          name: Windows-file-x64-release
-          path: PiliPlus_windows_*.zip
-
-      - name: Upload windows setup release
-        uses: actions/upload-artifact@v7
-        with:
-          archive: false
-          name: Windows-setup-x64-release
-          path: PiliPlus-Win-Setup/PiliPlus_windows_*.exe
+          name: FloraNoPiliPlus_Windows_x64.zip
+          path: ${{ runner.temp }}/FloraNoPiliPlus_Windows_x64.zip
+          if-no-files-found: error

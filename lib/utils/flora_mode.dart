@@ -16,6 +16,9 @@ abstract final class FloraBuild {
     defaultValue: 'tv',
   );
 
+  /// Windows 免安装测试端：保留鼠标，不启用手机虚拟遥控器。
+  static const bool windowsTest = bool.fromEnvironment('flora.windowsTest');
+
   /// 手机配对端
   static const bool isPhone = modeName == 'phone';
 

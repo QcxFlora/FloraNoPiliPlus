@@ -13,7 +13,10 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class PopularPreciousPage extends StatefulWidget {
-  const PopularPreciousPage({super.key});
+  const PopularPreciousPage({super.key}) : _embedded = false;
+  const PopularPreciousPage.embedded({super.key}) : _embedded = true;
+
+  final bool _embedded;
 
   @override
   State<PopularPreciousPage> createState() => _PopularPreciousPageState();
@@ -21,24 +24,42 @@ class PopularPreciousPage extends StatefulWidget {
 
 class _PopularPreciousPageState extends State<PopularPreciousPage>
     with GridMixin {
-  final _controller = Get.put(PopularPreciousController());
+  static int _nextControllerTag = 0;
+  late final String _controllerTag = 'popular-precious-${_nextControllerTag++}';
+  late final PopularPreciousController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = Get.put(PopularPreciousController(), tag: _controllerTag);
+  }
+
+  @override
+  void dispose() {
+    Get.delete<PopularPreciousController>(tag: _controllerTag);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return SimpleScaffold(
-      appBar: AppBar(title: const Text('入站必刷')),
-      body: refreshIndicator(
-        onRefresh: _controller.onRefresh,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            ViewSliverSafeArea(
-              sliver: Obx(() => _buildBody(_controller.loadingState.value)),
-            ),
-          ],
-        ),
+    final body = refreshIndicator(
+      onRefresh: _controller.onRefresh,
+      child: CustomScrollView(
+        controller: widget._embedded ? _controller.scrollController : null,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          ViewSliverSafeArea(
+            sliver: Obx(() => _buildBody(_controller.loadingState.value)),
+          ),
+        ],
       ),
     );
+    return widget._embedded
+        ? body
+        : SimpleScaffold(
+            appBar: AppBar(title: const Text('入站必刷')),
+            body: body,
+          );
   }
 
   Widget _buildBody(LoadingState<List<HotVideoItemModel>?> value) {
@@ -46,9 +67,12 @@ class _PopularPreciousPageState extends State<PopularPreciousPage>
       case Loading():
         return gridSkeleton;
       case Success<List<HotVideoItemModel>?>(:final response):
+        if (response == null || response.isEmpty) {
+          return HttpError(onReload: _controller.onReload);
+        }
         return SliverGrid.builder(
           gridDelegate: gridDelegate,
-          itemCount: response!.length,
+          itemCount: response.length,
           itemBuilder: (context, index) {
             final item = response[index];
             return VideoCardH(
@@ -72,10 +96,7 @@ class _PopularPreciousPageState extends State<PopularPreciousPage>
           },
         );
       case Error(:final errMsg):
-        return HttpError(
-          errMsg: errMsg,
-          onReload: _controller.onReload,
-        );
+        return HttpError(errMsg: errMsg, onReload: _controller.onReload);
     }
   }
 }

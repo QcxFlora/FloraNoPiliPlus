@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
+import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/fav_type.dart';
@@ -25,10 +26,7 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class PgcPage extends StatefulWidget {
-  const PgcPage({
-    super.key,
-    required this.tabType,
-  });
+  const PgcPage({super.key, required this.tabType});
 
   final HomeTabType tabType;
 
@@ -37,24 +35,129 @@ class PgcPage extends StatefulWidget {
 }
 
 class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
+  // Matches the existing cinema index route's titles and indexType values.
+  static const _cinemaTabs = ['全部', '电影', '电视剧', '纪录片', '综艺'];
+  static const _cinemaTypes = [102, 2, 5, 3, 7];
+  static int _nextControllerTag = 0;
+
   late final PgcController controller;
+  String? _tvTag;
+  bool _hasController = false;
+  int _selected = 0;
+  bool _visitedTimeline = false;
+  final _cinemaControllers = <int, PgcIndexController>{};
+
+  bool get _isBangumi => widget.tabType == HomeTabType.bangumi;
 
   @override
-  void initState() {
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_hasController) return;
+    if (TvBrowseScope.maybeOf(context) != null) {
+      _tvTag = 'pgc-tv-${_nextControllerTag++}';
+    }
     controller = Get.put(
       PgcController(tabType: widget.tabType),
-      tag: widget.tabType.name,
+      tag: _tvTag ?? widget.tabType.name,
     );
-    super.initState();
+    _hasController = true;
+  }
+
+  @override
+  void dispose() {
+    if (_tvTag case final tag?) {
+      for (final index in _cinemaControllers.keys) {
+        Get.delete<PgcIndexController>(tag: '$tag-$index');
+      }
+      Get.delete<PgcController>(tag: tag);
+    }
+    super.dispose();
   }
 
   @override
   bool get wantKeepAlive => true;
 
+  void _selectTab(int index) {
+    if (_selected == index) return;
+    setState(() {
+      _selected = index;
+      if (_isBangumi) {
+        _visitedTimeline = true;
+      } else if (index > 0) {
+        // Do not reuse the numeric GetX tags owned by the standalone index.
+        _cinemaControllers.putIfAbsent(
+          index,
+          () => Get.put(
+            PgcIndexController(_cinemaTypes[index]),
+            tag: '$_tvTag-$index',
+          ),
+        );
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final ThemeData theme = Theme.of(context);
+    final theme = Theme.of(context);
+    if (TvBrowseScope.maybeOf(context) == null) {
+      return _buildRecommendations(theme);
+    }
+    final tabs = _isBangumi
+        ? controller.showPgcTimeline
+              ? const ['推荐', '追番时间表']
+              : const ['推荐']
+        : _cinemaTabs;
+    return Column(
+      children: [
+        TvBrowseBar(
+          title: widget.tabType.label,
+          tabs: tabs,
+          selectedIndex: _selected,
+          onSelected: _selectTab,
+          actions: _isBangumi
+              ? IconButton(
+                  tooltip: '番剧索引',
+                  onPressed: () => Get.to(const PgcIndexPage()),
+                  icon: const Icon(Icons.filter_list),
+                )
+              : null,
+        ),
+        Expanded(
+          child: IndexedStack(
+            index: _selected,
+            sizing: StackFit.expand,
+            children: [
+              ExcludeFocus(
+                excluding: _selected != 0,
+                child: _buildRecommendations(theme, inBrowseShell: true),
+              ),
+              if (_isBangumi && controller.showPgcTimeline)
+                ExcludeFocus(
+                  excluding: _selected != 1,
+                  child: _visitedTimeline
+                      ? _TvPgcTimeline(controller: controller)
+                      : const SizedBox.shrink(),
+                ),
+              if (!_isBangumi)
+                for (var index = 1; index < tabs.length; index++)
+                  ExcludeFocus(
+                    excluding: _selected != index,
+                    child: switch (_cinemaControllers[index]) {
+                      final indexController? => _buildCinemaIndex(
+                        indexController,
+                      ),
+                      null => const SizedBox.shrink(),
+                    },
+                  ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRecommendations(ThemeData theme, {bool inBrowseShell = false}) {
     return refreshIndicator(
       key: controller.refreshKey,
       onRefresh: controller.onRefresh,
@@ -63,7 +166,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           _buildFollow(theme),
-          if (controller.showPgcTimeline)
+          if (!inBrowseShell && controller.showPgcTimeline)
             SliverToBoxAdapter(
               child: SizedBox(
                 height:
@@ -74,7 +177,49 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                 ),
               ),
             ),
-          ..._buildRcmd(theme),
+          ..._buildRcmd(theme, inBrowseShell: inBrowseShell),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCinemaIndex(PgcIndexController indexController) {
+    Future<void> reloadConditions() {
+      indexController.conditionState.value = LoadingState.loading();
+      return indexController.getPgcIndexCondition();
+    }
+
+    return refreshIndicator(
+      onRefresh: () => indexController.conditionState.value is Success
+          ? indexController.onRefresh()
+          : reloadConditions(),
+      child: CustomScrollView(
+        controller: indexController.scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              Style.safeSpace,
+              12,
+              Style.safeSpace,
+              100,
+            ),
+            sliver: Obx(
+              () => switch (indexController.conditionState.value) {
+                Loading() => linearLoading,
+                Error(:final errMsg) => HttpError(
+                  errMsg: errMsg,
+                  onReload: reloadConditions,
+                ),
+                Success() => _buildRcmdBody(
+                  indexController.loadingState.value,
+                  onLoadMore: indexController.onLoadMore,
+                  onReload: indexController.onReload,
+                  showLoading: true,
+                ),
+              },
+            ),
+          ),
         ],
       ),
     );
@@ -101,10 +246,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                       Row(
                         children: [
                           const SizedBox(width: 16),
-                          Text(
-                            '追番时间表',
-                            style: theme.textTheme.titleMedium,
-                          ),
+                          Text('追番时间表', style: theme.textTheme.titleMedium),
                           const SizedBox(width: 16),
                           Expanded(
                             child: TabBar(
@@ -130,27 +272,14 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                               labelColor:
                                   theme.colorScheme.onSecondaryContainer,
                               labelStyle:
-                                  TabBarTheme.of(
-                                    context,
-                                  ).labelStyle?.copyWith(fontSize: 14) ??
+                                  TabBarTheme.of(context).labelStyle
+                                      ?.copyWith(fontSize: 14) ??
                                   const TextStyle(fontSize: 14),
                               dividerColor: Colors.transparent,
-                              tabs: response.map(
-                                (item) {
-                                  return Tab(
-                                    text:
-                                        '${item.date} ${item.isToday == 1 ? '今天' : '周${const [
-                                                '一',
-                                                '二',
-                                                '三',
-                                                '四',
-                                                '五',
-                                                '六',
-                                                '日',
-                                              ][item.dayOfWeek! - 1]}'}',
-                                  );
-                                },
-                              ).toList(),
+                              tabs: [
+                                for (final day in response)
+                                  Tab(text: _timelineDayLabel(day)),
+                              ],
                             ),
                           ),
                         ],
@@ -198,56 +327,45 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         alignment: Alignment.center,
-        child: Text(
-          errMsg ?? '',
-          textAlign: TextAlign.center,
-        ),
+        child: Text(errMsg ?? '', textAlign: TextAlign.center),
       ),
     ),
   };
 
-  List<Widget> _buildRcmd(ThemeData theme) => [
-    _buildRcmdTitle(theme),
+  List<Widget> _buildRcmd(ThemeData theme, {required bool inBrowseShell}) => [
+    if (!inBrowseShell) _buildRcmdTitle(theme),
     SliverPadding(
-      padding: const EdgeInsets.only(
-        left: Style.safeSpace,
-        right: Style.safeSpace,
-        bottom: 100,
+      padding: EdgeInsets.fromLTRB(
+        Style.safeSpace,
+        inBrowseShell ? 12 : 0,
+        Style.safeSpace,
+        100,
       ),
       sliver: Obx(
-        () => _buildRcmdBody(controller.loadingState.value),
+        () => _buildRcmdBody(
+          controller.loadingState.value,
+          onLoadMore: controller.onLoadMore,
+          onReload: controller.onReload,
+          showLoading: inBrowseShell,
+        ),
       ),
     ),
   ];
 
   Widget _buildRcmdTitle(ThemeData theme) => SliverToBoxAdapter(
     child: Padding(
-      padding: const EdgeInsets.only(
-        top: 10,
-        bottom: 10,
-        left: 16,
-        right: 10,
-      ),
+      padding: const EdgeInsets.only(top: 10, bottom: 10, left: 16, right: 10),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            '推荐',
-            style: theme.textTheme.titleMedium,
-          ),
+          Text('推荐', style: theme.textTheme.titleMedium),
           moreTextButton(
             padding: const EdgeInsets.symmetric(vertical: 2),
             onTap: () {
               if (widget.tabType == HomeTabType.bangumi) {
                 Get.to(const PgcIndexPage());
               } else {
-                List<String> titles = const [
-                  '全部',
-                  '电影',
-                  '电视剧',
-                  '纪录片',
-                  '综艺',
-                ];
+                List<String> titles = const ['全部', '电影', '电视剧', '纪录片', '综艺'];
                 List<int> types = const [102, 2, 5, 3, 7];
                 Get.to(
                   SimpleScaffold(
@@ -265,9 +383,8 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                                       .toList(),
                                   onTap: (index) {
                                     try {
-                                      if (!DefaultTabController.of(
-                                        context,
-                                      ).indexIsChanging) {
+                                      if (!DefaultTabController.of(context)
+                                          .indexIsChanging) {
                                         Get.find<PgcIndexController>(
                                           tag: types[index].toString(),
                                         ).animateToTop();
@@ -309,26 +426,26 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
     mainAxisExtent: MediaQuery.textScalerOf(context).scale(50),
   );
 
-  Widget _buildRcmdBody(LoadingState<List<PgcIndexItem>?> loadingState) {
+  Widget _buildRcmdBody(
+    LoadingState<List<PgcIndexItem>?> loadingState, {
+    required VoidCallback onLoadMore,
+    required VoidCallback onReload,
+    required bool showLoading,
+  }) {
     return switch (loadingState) {
-      Loading() => const SliverToBoxAdapter(),
+      Loading() => showLoading ? linearLoading : const SliverToBoxAdapter(),
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
-                    controller.onLoadMore();
-                  }
+                  if (index == response.length - 1) onLoadMore();
                   return PgcCardVPgcIndex(item: response[index]);
                 },
                 itemCount: response.length,
               )
-            : HttpError(onReload: controller.onReload),
-      Error(:final errMsg) => HttpError(
-        errMsg: errMsg,
-        onReload: controller.onReload,
-      ),
+            : HttpError(onReload: onReload),
+      Error(:final errMsg) => HttpError(errMsg: errMsg, onReload: onReload),
     };
   }
 
@@ -369,10 +486,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
             ..followPage = 1
             ..followEnd = false
             ..queryPgcFollow(),
-          icon: const Icon(
-            Icons.refresh,
-            size: 20,
-          ),
+          icon: const Icon(Icons.refresh, size: 20),
         ),
         Obx(
           () => controller.accountService.isLogin.value
@@ -428,11 +542,122 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
       Error(:final errMsg) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         alignment: Alignment.center,
-        child: Text(
-          errMsg ?? '',
-          textAlign: TextAlign.center,
-        ),
+        child: Text(errMsg ?? '', textAlign: TextAlign.center),
       ),
     };
+  }
+}
+
+String _timelineDayLabel(TimelineResult day) {
+  if (day.isToday == 1) return '${day.date ?? ''} 今天';
+  const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
+  final weekday = day.dayOfWeek ?? 0;
+  return weekday >= 1 && weekday <= weekdays.length
+      ? '${day.date ?? ''} 周${weekdays[weekday - 1]}'
+      : day.date ?? '';
+}
+
+class _TvPgcTimeline extends StatefulWidget {
+  const _TvPgcTimeline({required this.controller});
+
+  final PgcController controller;
+
+  @override
+  State<_TvPgcTimeline> createState() => _TvPgcTimelineState();
+}
+
+class _TvPgcTimelineState extends State<_TvPgcTimeline> {
+  int? _dateTs;
+
+  @override
+  Widget build(BuildContext context) => refreshIndicator(
+    onRefresh: widget.controller.queryPgcTimeline,
+    child: CustomScrollView(
+      primary: false,
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        Obx(
+          () => switch (widget.controller.timelineState.value) {
+            Loading() => linearLoading,
+            Success(:final response) =>
+              response == null || response.isEmpty
+                  ? HttpError(onReload: widget.controller.queryPgcTimeline)
+                  : _buildSchedule(response),
+            Error(:final errMsg) => HttpError(
+              errMsg: errMsg,
+              onReload: widget.controller.queryPgcTimeline,
+            ),
+          },
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildSchedule(List<TimelineResult> days) {
+    final selected = _dateTs == null
+        ? -1
+        : days.indexWhere((day) => day.dateTs == _dateTs);
+    final index = selected >= 0
+        ? selected
+        : max(0, days.indexWhere((day) => day.isToday == 1));
+    final episodes = days[index].episodes;
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Style.safeSpace),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: DropdownButton<int>(
+                value: index,
+                onChanged: (next) {
+                  if (next != null) {
+                    setState(() => _dateTs = days[next].dateTs);
+                  }
+                },
+                items: [
+                  for (var i = 0; i < days.length; i++)
+                    DropdownMenuItem(
+                      value: i,
+                      child: Text(
+                        '${days[i].date ?? ''}${days[i].isToday == 1 ? ' 今天' : ''}',
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (episodes == null || episodes.isEmpty)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.all(Style.safeSpace),
+              child: Text('当天没有更新'),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              Style.safeSpace,
+              12,
+              Style.safeSpace,
+              32,
+            ),
+            sliver: SliverGrid.builder(
+              key: ValueKey(index),
+              gridDelegate: SliverGridDelegateWithExtentAndRatio(
+                mainAxisSpacing: Style.cardSpace,
+                crossAxisSpacing: Style.cardSpace,
+                maxCrossAxisExtent: Grid.smallCardWidth * 0.6,
+                childAspectRatio: 0.75,
+                mainAxisExtent: MediaQuery.textScalerOf(context).scale(50),
+              ),
+              itemCount: episodes.length,
+              itemBuilder: (context, index) =>
+                  PgcCardVTimeline(item: episodes[index]),
+            ),
+          ),
+      ],
+    );
   }
 }

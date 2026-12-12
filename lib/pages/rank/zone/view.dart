@@ -10,7 +10,14 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ZonePage extends StatefulWidget {
-  const ZonePage({super.key, this.rid, this.seasonType});
+  const ZonePage({
+    super.key,
+    this.rid,
+    this.seasonType,
+    this.controllerNamespace,
+  });
+
+  final String? controllerNamespace;
 
   final int? rid;
   final int? seasonType;
@@ -27,7 +34,8 @@ class _ZonePageState extends State<ZonePage>
   void initState() {
     controller = Get.put(
       ZoneController(rid: widget.rid, seasonType: widget.seasonType),
-      tag: '${widget.rid}${widget.seasonType}',
+      tag:
+          '${widget.controllerNamespace ?? ''}${widget.rid}${widget.seasonType}',
     );
     super.initState();
   }

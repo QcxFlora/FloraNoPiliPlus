@@ -7,6 +7,9 @@ import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/main_layout.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_account_avatar.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
+import 'package:PiliPlus/models/common/home_tab_type.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
@@ -215,10 +218,7 @@ class _MainAppState extends PopScopeState<MainApp>
         if (_mainController.barOffset case final barOffset?) {
           return Obx(
             () => FractionalTranslation(
-              translation: Offset(
-                0.0,
-                barOffset.value / Style.topBarHeight,
-              ),
+              translation: Offset(0.0, barOffset.value / Style.topBarHeight),
               child: bottomNav,
             ),
           );
@@ -259,7 +259,9 @@ class _MainAppState extends PopScopeState<MainApp>
                   // 行高按规范 48（原来 64 是"电视放大"，已废弃）。
                   data: NavigationDrawerThemeData(
                     tileHeight: FloraTokens.rowHeight,
-                    indicatorColor: _colorScheme.primary.withValues(alpha: 0.10),
+                    indicatorColor: _colorScheme.primary.withValues(
+                      alpha: 0.10,
+                    ),
                     indicatorShape: const RoundedRectangleBorder(
                       borderRadius: .all(.circular(FloraTokens.radiusTiny)),
                     ),
@@ -307,14 +309,11 @@ class _MainAppState extends PopScopeState<MainApp>
                                   )
                                 : Text(e.label),
                             icon: _buildIcon(type: e),
-                            selectedIcon: _buildIcon(
-                              type: e,
-                              selected: true,
-                            ),
+                            selectedIcon: _buildIcon(type: e, selected: true),
                           ),
                         )
                         .toList(),
-                    ),
+                  ),
                 ),
               ),
             ),
@@ -375,28 +374,126 @@ class _MainAppState extends PopScopeState<MainApp>
     );
   }
 
+  void _openTvSearch() {
+    final home = _mainController.homeController;
+    Get.toNamed(
+      '/search',
+      parameters: home.enableSearchWord
+          ? {'hintText': home.defaultSearch.value}
+          : null,
+    );
+  }
+
+  static IconData _tvHomeIcon(HomeTabType tab) => switch (tab) {
+    .rcmd => Icons.grid_view_outlined,
+    .hot => Icons.trending_up,
+    .rank => Icons.apps,
+    .live => Icons.live_tv,
+    .bangumi => Icons.animation,
+    .cinema => Icons.movie_outlined,
+  };
+
+  Widget _tvRail() {
+    final main = _mainController;
+    final nav = main.navigationBars;
+    final home = main.homeController;
+    final account = main.accountService;
+    return Obx(() {
+      final current = nav[main.selectedIndex.value];
+      final face = account.isLogin.value ? account.face.value : null;
+      return ListenableBuilder(
+        listenable: home.tabController,
+        builder: (context, _) => TvBrowseRail(
+          safeInsets: _padding,
+          destinations: [
+            for (final tab in home.tabs)
+              TvRailDestination(
+                id: tab,
+                label: tab.label,
+                icon: Icon(_tvHomeIcon(tab)),
+              ),
+            TvRailDestination(
+              id: NavigationBarType.dynamics,
+              label: NavigationBarType.dynamics.label,
+              icon: _buildIcon(type: .dynamics),
+            ),
+            const TvRailDestination(
+              id: 'favorites',
+              label: '收藏',
+              icon: Icon(Icons.bookmark_border),
+            ),
+          ],
+          selectedId: current == .home
+              ? home.tabs[home.tabController.index]
+              : current,
+          account: TvAccountAvatar(face: face),
+          accountSelected: current == .mine,
+          onAccount: () => main.toMinePage(),
+          onSelected: (id) {
+            if (id is HomeTabType) {
+              home.tabController.index = home.tabs.indexOf(id);
+              final index = nav.indexOf(NavigationBarType.home);
+              if (main.selectedIndex.value != index) main.setIndex(index);
+            } else if (id == NavigationBarType.dynamics) {
+              final index = nav.indexOf(NavigationBarType.dynamics);
+              if (main.selectedIndex.value != index) main.setIndex(index);
+            } else if (id == 'favorites') {
+              Get.toNamed(account.isLogin.value ? '/fav' : '/loginPage');
+            }
+          },
+        ),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    Widget page(NavigationBarType nav) {
+      final page = nav.page;
+      if (!PlatformUtils.isTv) return page;
+      return Obx(
+        () => ExcludeFocus(
+          excluding:
+              _mainController.navigationBars[_mainController
+                  .selectedIndex
+                  .value] !=
+              nav,
+          child: nav == .mine
+              ? Column(
+                  children: [
+                    const TvBrowseBar(title: '我的'),
+                    Expanded(child: page),
+                  ],
+                )
+              : page,
+        ),
+      );
+    }
+
     Widget child;
     if (_mainController.mainTabBarView) {
       child = TabBarView(
         controller: _mainController.controller,
         physics: const NeverScrollableScrollPhysics(),
         scrollDirection: _mainController.useBottomNav ? .horizontal : .vertical,
-        children: _mainController.navigationBars.map((i) => i.page).toList(),
+        children: _mainController.navigationBars.map(page).toList(),
       );
     } else {
       child = PageView(
         controller: _mainController.controller,
         physics: const NeverScrollableScrollPhysics(),
-        children: _mainController.navigationBars.map((i) => i.page).toList(),
+        children: _mainController.navigationBars.map(page).toList(),
       );
     }
 
     Widget? sideBar;
     Widget? bottomNav;
     final EdgeInsets padding;
-    if (_mainController.useBottomNav) {
+    if (PlatformUtils.isTv) {
+      sideBar = _tvRail();
+      padding = EdgeInsets.only(top: _padding.top, right: _padding.right);
+      child = TvBrowseScope(onSearch: _openTvSearch, child: child);
+    } else if (_mainController.useBottomNav) {
       bottomNav = _bottomNav;
       if (bottomNav != null) {
         bottomNav = MediaQuery.removePadding(
@@ -448,19 +545,17 @@ class _MainAppState extends PopScopeState<MainApp>
   Widget _buildIcon({required NavigationBarType type, bool selected = false}) {
     final icon = selected ? type.selectIcon : type.icon;
     return type == .dynamics
-        ? Obx(
-            () {
-              final dynCount = _mainController.dynCount.value;
-              return Badge(
-                isLabelVisible: dynCount > 0,
-                label: _mainController.dynamicBadgeMode == .number
-                    ? Text(dynCount.toString())
-                    : null,
-                padding: const .symmetric(horizontal: 6),
-                child: icon,
-              );
-            },
-          )
+        ? Obx(() {
+            final dynCount = _mainController.dynCount.value;
+            return Badge(
+              isLabelVisible: dynCount > 0,
+              label: _mainController.dynamicBadgeMode == .number
+                  ? Text(dynCount.toString())
+                  : null,
+              padding: const .symmetric(horizontal: 6),
+              child: icon,
+            );
+          })
         : icon;
   }
 
@@ -472,10 +567,7 @@ class _MainAppState extends PopScopeState<MainApp>
         msgBadge(_mainController),
         IconButton(
           tooltip: '搜索',
-          icon: const Icon(
-            Icons.search_outlined,
-            semanticLabel: '搜索',
-          ),
+          icon: const Icon(Icons.search_outlined, semanticLabel: '搜索'),
           onPressed: () => Get.toNamed('/search'),
         ),
       ],

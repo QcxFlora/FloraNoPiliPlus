@@ -400,10 +400,8 @@ class MyApp extends StatelessWidget {
       );
     }
     if (PlatformUtils.isDesktop) {
-      return BackDetector(
-        onBack: _onBack,
-        child: child,
-      );
+      child = BackDetector(onBack: _onBack, child: child);
+      if (!Platform.isWindows || !FloraBuild.windowsTest) return child;
     }
     if (PlatformUtils.isTv) {
       // 遥控器「OK」键在 Android 上是 KEYCODE_DPAD_CENTER，对应 LogicalKeyboardKey.select。
@@ -420,7 +418,7 @@ class MyApp extends StatelessWidget {
         child: tvChild,
       );
       // 手机测试模式：屏蔽触控 + 屏幕虚拟遥控器
-      if (TvTestMode.enabled) {
+      if (PlatformUtils.isMobile && TvTestMode.enabled) {
         wrapped = TvRemoteTestHost(child: wrapped);
       }
       // 全局焦点描边 + 焦点自动滚动。放在最外层，任何页面的焦点都能被看见，

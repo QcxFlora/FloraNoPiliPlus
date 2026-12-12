@@ -7,6 +7,7 @@ import 'package:PiliPlus/models/common/home_tab_type.dart';
 import 'package:PiliPlus/pages/common/common_controller.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/services/account_service.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -64,8 +65,17 @@ class HomeController extends GetxController
 
   void setTabConfig() {
     final tabs = GStorage.setting.get(SettingBoxKey.tabBarSort) as List?;
-    if (tabs != null) {
+    if (tabs != null && (!PlatformUtils.isTv || tabs.isNotEmpty)) {
       this.tabs = tabs.map((i) => HomeTabType.values[i]).toList();
+    } else if (PlatformUtils.isTv) {
+      this.tabs = const [
+        HomeTabType.rcmd,
+        HomeTabType.hot,
+        HomeTabType.rank,
+        HomeTabType.bangumi,
+        HomeTabType.cinema,
+        HomeTabType.live,
+      ];
     } else {
       this.tabs = HomeTabType.values;
     }
