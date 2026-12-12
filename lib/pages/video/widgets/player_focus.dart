@@ -27,6 +27,7 @@ class PlayerFocus extends StatelessWidget {
     this.onActivity,
     this.onMenu,
     this.focusNode,
+    this.onNavigateRight,
   });
 
   final Widget child;
@@ -45,6 +46,12 @@ class PlayerFocus extends StatelessWidget {
 
   /// 外部传入的焦点节点，便于视频页在进入页面时主动把焦点交给播放器
   final FocusNode? focusNode;
+
+  /// 电视端两栏布局：播放器里**短按** → 把焦点移到右栏（对应「向右进右栏」）。
+  ///
+  /// 只有电视端两栏模式才传；不传时短按 → 仍按原逻辑快进 10 秒，行为完全不变。
+  /// 长按 → 仍然是原有的倍速，不抢这个动作。
+  final VoidCallback? onNavigateRight;
 
   static bool _shouldHandle(LogicalKeyboardKey logicalKey) {
     return logicalKey == LogicalKeyboardKey.tab ||
@@ -88,8 +95,15 @@ class PlayerFocus extends StatelessWidget {
         onKeyEvent: (node, event) {
           final handled = _handleKey(context, event);
           if (handled || _shouldHandle(event.logicalKey)) {
-            // 电视端：任何有效操作都呼出大号控制层（重置自动隐藏计时）
-            onActivity?.call();
+            // 电视端：**向右进右栏**在下面的两栏布局里由 onNavigateRight 负责，
+            // 这一下不要再呼出大号控制层，否则刚移进右栏的焦点会被控制层抢走。
+            final bool isNavigateRight = onNavigateRight != null &&
+                event.logicalKey == LogicalKeyboardKey.arrowRight;
+            // isNavigateRight 已经覆盖了「这一下是向右进右栏」，不需要额外的
+            // 实例状态位——那样会污染 StatelessWidget 的不可变性（const 构造会报错）。
+            if (!isNavigateRight) {
+              onActivity?.call();
+            }
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
@@ -264,6 +278,9 @@ class PlayerFocus extends StatelessWidget {
           if (hasPlayer) {
             if (plPlayerController.longPressStatus.value) {
               plPlayerController.setLongPressStatus(false);
+            } else if (onNavigateRight != null) {
+              // 电视端两栏布局：短按 → 焦点移到右栏（长按仍是倍速）
+              onNavigateRight!();
             } else {
               plPlayerController.onForward(
                 plPlayerController.fastForBackwardDuration,
