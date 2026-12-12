@@ -9,10 +9,12 @@ import 'package:material_ui/material_ui.dart';
 /// - 在整棵树之上用一个 Overlay 画描边，任何能获得焦点的控件都能被看见。
 ///
 /// 两件事：
-/// 1. 焦点变化时给焦点控件画一圈主色描边（带轻微发光）；
-/// 2. 同时调用 [Scrollable.ensureVisible]，让焦点移出屏幕时列表自动滚动。
+/// 1. 焦点变化时给焦点控件画一圈主色**描边**（2.5px，不加发光——发光会把
+///    周围整片染成主题色，看起来像给屏幕蒙了层滤镜）；
+/// 2. 焦点**真的快要移出可视区时**才调用 [Scrollable.ensureVisible]，
+///    并且把焦点停在视口 35% 处，不让它贴着上下边缘。
 ///
-/// 仅在 [PlatformUtils.isTv] 为真时由 `main.dart` 挂载。
+/// 仅在电视模式下由 `main.dart` 挂载。
 class TvFocusIndicator extends StatefulWidget {
   const TvFocusIndicator({super.key, required this.child});
 

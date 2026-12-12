@@ -260,41 +260,41 @@ class _MainAppState extends PopScopeState<MainApp>
                       Theme.of(context).navigationDrawerTheme ??
                       const NavigationDrawerThemeData(),
                   child: NavigationDrawer(
-                  /// apply `lib/scripts/navigation_drawer.patch`
-                  flex: 5,
-                  backgroundColor: Colors.transparent,
-                  onDestinationSelected: _mainController.setIndex,
-                  selectedIndex: _mainController.selectedIndex.value,
-                  header: Expanded(flex: 4, child: userAndSearchVertical()),
-                  tilePadding: const EdgeInsets.symmetric(
-                    vertical: 5,
-                    horizontal: 12,
-                  ),
-                  indicatorShape: _mainController.hideSideBarLabel
-                      ? const RoundedRectangleBorder(
-                          borderRadius: .all(.circular(12)),
-                        )
-                      : const RoundedRectangleBorder(
-                          borderRadius: .all(.circular(16)),
-                        ),
-                  children: _mainController.navigationBars
-                      .map(
-                        (e) => NavigationDrawerDestination(
-                          label: _mainController.hideSideBarLabel
-                              ? Semantics(
-                                  label: e.label,
-                                  child: const SizedBox.shrink(),
-                                )
-                              : Text(e.label),
-                          icon: _buildIcon(type: e),
-                          selectedIcon: _buildIcon(
-                            type: e,
-                            selected: true,
+                    /// apply `lib/scripts/navigation_drawer.patch`
+                    flex: 5,
+                    backgroundColor: Colors.transparent,
+                    onDestinationSelected: _mainController.setIndex,
+                    selectedIndex: _mainController.selectedIndex.value,
+                    header: Expanded(flex: 4, child: userAndSearchVertical()),
+                    tilePadding: const EdgeInsets.symmetric(
+                      vertical: 5,
+                      horizontal: 12,
+                    ),
+                    indicatorShape: _mainController.hideSideBarLabel
+                        ? const RoundedRectangleBorder(
+                            borderRadius: .all(.circular(12)),
+                          )
+                        : const RoundedRectangleBorder(
+                            borderRadius: .all(.circular(16)),
                           ),
-                        ),
-                      )
-                      .toList(),
-                  ),
+                    children: _mainController.navigationBars
+                        .map(
+                          (e) => NavigationDrawerDestination(
+                            label: _mainController.hideSideBarLabel
+                                ? Semantics(
+                                    label: e.label,
+                                    child: const SizedBox.shrink(),
+                                  )
+                                : Text(e.label),
+                            icon: _buildIcon(type: e),
+                            selectedIcon: _buildIcon(
+                              type: e,
+                              selected: true,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    ),
                 ),
               ),
             ),
