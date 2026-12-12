@@ -49,6 +49,7 @@ import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/pages/video/widgets/intro_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/player_focus.dart';
 import 'package:PiliPlus/pages/video/widgets/tv_player_controls.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_video_layout.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
@@ -100,6 +101,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   /// 电视端播放器焦点节点：进入页面后主动聚焦，遥控器方向键不会落到页面小控件上
   final FocusNode tvPlayerFocusNode = FocusNode(debugLabel: 'tvPlayerFocus');
+
+  /// 电视端两栏布局：右栏独立焦点域，从播放器按右键时把焦点交进这里
+  final FocusScopeNode tvRightPanelScope =
+      FocusScopeNode(debugLabel: 'tvRightPanel');
 
   // intro ctr
   late final CommonIntroController introController;
@@ -355,6 +360,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       ?..removeStatusLister(playerListener)
       ..removePositionListener(positionListener);
     tvPlayerFocusNode.dispose();
+    tvRightPanelScope.dispose();
 
     Get.delete<HorizontalMemberPageController>(
       tag: videoDetailController.heroTag,
@@ -841,6 +847,99 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         ),
       ],
     );
+  }
+
+  /// 电视端：B 站网页版式的横屏两栏布局（左播放器 + 右信息栏）。
+  ///
+  /// - 左栏 16:9，占宽 [TvLayoutSpec.playerWidthRatio]（65%~70%），
+  ///   屏幕太扁时按高度反推宽度，保证播放器不被压扁；
+  /// - 右栏 = 标题 / UP 主 / 操作按钮 / 简介摘要 / 选集或相关推荐入口，
+  ///   评论收进 Tab（见 [tvRightPanel]），一进页面不会被几百条评论抢焦点；
+  /// - 所有尺寸来自 [TvLayoutSpec]，**不按设备放大**（小 UI 大内容）；
+  /// - 只有「电视端 + 横屏 + 宽 >= [TvLayoutSpec.twoColumnMinWidth]」才会走到这里，
+  ///   其它情况仍旧走原有单栏/横屏布局，原行为一行不改。
+  Widget get childWhenTv {
+    return Obx(() {
+      final bool fullScreen = isFullScreen;
+      // 页面 body 的可用高度：非全屏时 SimpleAppBar 高度就是 padding.top
+      final double availableHeight =
+          fullScreen ? maxHeight : maxHeight - padding.top;
+      // 16:9 高度约束反推出的最大宽度（屏幕太扁时以高度为准，避免播放器被压扁）
+      final double widthByHeight = availableHeight * Style.aspectRatio16x9;
+      final double videoWidth = fullScreen
+          ? maxWidth
+          : min(maxWidth * TvLayoutSpec.playerWidthRatio, widthByHeight);
+      final double videoHeight = fullScreen
+          ? availableHeight
+          : videoWidth / Style.aspectRatio16x9;
+      final double rightWidth = maxWidth - videoWidth - padding.horizontal;
+      final bool showRight =
+          !fullScreen && rightWidth >= TvLayoutSpec.minRightPanelWidth;
+      return SimpleScaffold(
+        appBar: removeAppBar(fullScreen)
+            ? null
+            : SimpleAppBar(
+                height: padding.top,
+                brightness: colorScheme.brightness,
+              ),
+        body: Padding(
+          padding: fullScreen
+              ? EdgeInsets.zero
+              : padding.copyWith(top: 0, bottom: 0),
+          child: TvTwoColumnLayout(
+            playerWidth: videoWidth,
+            playerHeight: videoHeight,
+            rightWidth: rightWidth,
+            rightHeight: availableHeight,
+            player: videoPlayer(width: videoWidth, height: videoHeight),
+            right: showRight ? tvRightPanel(width: rightWidth) : null,
+          ),
+        ),
+      );
+    });
+  }
+
+  /// 电视端右栏：顶部 Tab 栏 + 「简介 / 评论 / 播放列表」。
+  ///
+  /// 评论收进 Tab；Tab 栏不显示「发弹幕」与弹幕开关等小 IconButton（遥控器用不上）。
+  Widget tvRightPanel({required double width}) {
+    return TvRightPanelFocusGuard(
+      scopeNode: tvRightPanelScope,
+      onExitToPlayer: tvFocusPlayer,
+      child: MiniScaffold(
+        key: videoDetailController.childKey,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            buildTabBar(showActions: false),
+            Expanded(
+              child: tabBarView(
+                controller: videoDetailController.tabCtr,
+                children: [
+                  videoIntro(width: width, height: maxHeight),
+                  if (videoDetailController.showReply) videoReplyPanel(),
+                  if (_shouldShowSeasonPanel) seasonPanel,
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 电视端：焦点从播放器挪到右栏（对应「向右进右栏」）。
+  void tvFocusRightPanel() {
+    if (!mounted) return;
+    // 右栏还没有焦点时，nextFocus 会聚焦右栏内第一个可聚焦项（Tab 栏）；
+    // 之后按 ↑/↓/→ 由 TvRightPanelFocusGuard 接管，← 回到播放器
+    tvRightPanelScope.nextFocus();
+  }
+
+  /// 电视端：右栏任意位置按 ← 回到播放器（对应「向左回播放器」）。
+  void tvFocusPlayer() {
+    if (!mounted) return;
+    tvPlayerFocusNode.requestFocus();
   }
 
   Widget childWhenDisabledLandscapeInner(bool isFullScreen) {
@@ -1339,8 +1438,16 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   @override
   Widget build(BuildContext context) {
     Widget child;
+    // 电视端两栏布局的开关：只认「电视端 + 横屏 + 宽 >= 900」，
+    // 其它情况一律走原来的单栏/横屏分支，原行为一行不改。
+    final bool isTvTwoColumn = PlatformUtils.isTv &&
+        !isPortrait &&
+        maxWidth >= TvLayoutSpec.twoColumnMinWidth;
     if (videoDetailController.plPlayerController.isPipMode) {
       child = plPlayer(width: maxWidth, height: maxHeight, isPipMode: true);
+    } else if (isTvTwoColumn) {
+      // 电视端：横屏两栏（B 站网页版布局搬上大屏，鼠标换遥控器）。
+      child = childWhenTv;
     } else if (!videoDetailController.horizontalScreen) {
       child = childWhenDisabled;
     } else if (maxWidth / maxHeight >= kScreenRatio) {
@@ -1367,6 +1474,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         onActivity: PlatformUtils.isTv ? tvOnActivity : null,
         onMenu: PlatformUtils.isTv ? tvOnMenu : null,
         focusNode: PlatformUtils.isTv ? tvPlayerFocusNode : null,
+        // 电视端两栏布局下：播放器里短按 → 把焦点移到右栏（对应「向右进右栏」）；
+        // 长按 → 仍是原有倍速。只在两栏真的生效时才传，其它布局短按仍是快进 10 秒。
+        onNavigateRight: isTvTwoColumn ? tvFocusRightPanel : null,
         child: child,
       );
     }
@@ -1380,6 +1490,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     String? introText,
     bool showIntro = true,
     VoidCallback? onTap,
+    // 电视端：右侧 Tab 栏不显示「发弹幕」输入入口和弹幕开关等小 IconButton，
+    // 遥控器既没有输入法也不好点小图标（尺寸不变，只减控件）。
+    bool showActions = true,
   }) {
     final tabs = [
       if (showIntro)
@@ -1478,52 +1591,54 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                   ),
                 ),
               ),
-            SizedBox(
-              height: 32,
-              child: TextButton(
-                style: const ButtonStyle(
-                  padding: WidgetStatePropertyAll(.zero),
-                ),
-                onPressed: videoDetailController.showShootDanmakuSheet,
-                child: Text(
-                  '发弹幕',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: colorScheme.onSurfaceVariant,
+            if (showActions)
+              SizedBox(
+                height: 32,
+                child: TextButton(
+                  style: const ButtonStyle(
+                    padding: WidgetStatePropertyAll(.zero),
+                  ),
+                  onPressed: videoDetailController.showShootDanmakuSheet,
+                  child: Text(
+                    '发弹幕',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
-            ),
-            SizedBox.square(
-              dimension: 38,
-              child: Obx(
-                () {
-                  final ctr = videoDetailController.plPlayerController;
-                  final enableShowDanmaku = ctr.enableShowDanmaku.value;
-                  return IconButton(
-                    onPressed: () {
-                      final newVal = !enableShowDanmaku;
-                      ctr.enableShowDanmaku.value = newVal;
-                      if (!ctr.tempPlayerConf) {
-                        GStorage.setting.put(
-                          SettingBoxKey.enableShowDanmaku,
-                          newVal,
-                        );
-                      }
-                    },
-                    icon: Icon(
-                      size: 22,
-                      enableShowDanmaku
-                          ? CustomIcons.dm_on
-                          : CustomIcons.dm_off,
-                      color: enableShowDanmaku
-                          ? colorScheme.secondary
-                          : colorScheme.outline,
-                    ),
-                  );
-                },
+            if (showActions)
+              SizedBox.square(
+                dimension: 38,
+                child: Obx(
+                  () {
+                    final ctr = videoDetailController.plPlayerController;
+                    final enableShowDanmaku = ctr.enableShowDanmaku.value;
+                    return IconButton(
+                      onPressed: () {
+                        final newVal = !enableShowDanmaku;
+                        ctr.enableShowDanmaku.value = newVal;
+                        if (!ctr.tempPlayerConf) {
+                          GStorage.setting.put(
+                            SettingBoxKey.enableShowDanmaku,
+                            newVal,
+                          );
+                        }
+                      },
+                      icon: Icon(
+                        size: 22,
+                        enableShowDanmaku
+                            ? CustomIcons.dm_on
+                            : CustomIcons.dm_off,
+                        color: enableShowDanmaku
+                            ? colorScheme.secondary
+                            : colorScheme.outline,
+                      ),
+                    );
+                  },
+                ),
               ),
-            ),
             const SizedBox(width: 14),
           ],
         ),
