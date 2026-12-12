@@ -1,27 +1,49 @@
 # -*- coding: utf-8 -*-
-"""重新生成 FloraのPiliPlus 的图标 / banner。
+"""重新生成 FloraのPiliPlus 的图标 / banner / 启动图。
 
-设计约束（2026-12-12 用户反馈）：
-- 「の」太细、不居中 → 用 Yu Gothic Bold，按**墨迹包围盒**居中，不再按 em 框；
-- 图标颜色固定粉色 #F06292，不跟随动态取色（动态取色只影响 App 内主题）；
+设计约束（2026-12-12 用户反馈，第 3 版）：
+- 「の」要小一点、居中（按**墨迹包围盒**居中，不按 em 框）；
+- 风格是**动态取色（Material You / 莫奈）风**：柔和的多色晕染背景，
+  但**色相范围只准是粉色**（从品牌粉 #F06292 派生的整套粉调）；
+- **暗底亮字**：底色是粉调的深色表面，字是亮粉白；
 - 旧版 ic_launcher.png 四角是黑的（RGB 图，圆角外没透明），这里改成透明圆角；
-- banner 原来是 320x180 px 塞在 drawable-xhdpi（= 160x90dp，电视上被放大发虚），
-  这里改成 640x360 px（= 320x180dp，Android TV 规范尺寸）。
+- banner 640x360（= 320x180dp，Android TV 规范尺寸），同一套莫奈底；
+- 自适应图标的前景图**自带整块底**，因为国内部分启动器只画 foreground，
+  不认 @color 背景，只画前景会导致「白字 + 黑底」的黑白图标。
 
 依赖：Pillow + Windows 自带字体（Yu Gothic Bold / Segoe UI Semibold / 微软雅黑 Bold）。
 用法：python tools/gen_icons.py [--preview]
 """
 from __future__ import annotations
 
+import math
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-PINK = (240, 98, 146, 255)      # #F06292
-WHITE = (255, 255, 255, 255)
+# —— 莫奈粉调调色板（全部从 #F06292 派生，色相只走粉，不掺其它色）——
+BASE = (40, 16, 28)             # 暗底：#28101C（粉调深表面，接近 Material 的 tone 17）
+GLYPH = (255, 232, 240)         # 亮字：#FFE8F0
+GLOW = (240, 98, 146)           # 字后柔光：#F06292
+BLOBS = [                       # (中心 x%, 中心 y%, 半径%, 颜色)
+    (0.20, 0.18, 1.70, (226, 86, 136)),    # 品牌粉（左上）
+    (0.86, 0.10, 1.55, (250, 140, 178)),   # 亮粉高光（右上）
+    (0.10, 0.92, 1.50, (168, 26, 86)),     # 深玫红（左下）
+    (0.92, 0.92, 1.60, (96, 22, 50)),      # 暗酒红（右下，压出暗底）
+    (0.55, 0.55, 1.35, (198, 66, 116)),    # 中间过渡
+]
+
+# banner 是长条，用另一组光团：不压暗角，右侧留给文字，左下角给一块亮粉
+BANNER_BLOBS = [
+    (0.08, 0.95, 1.45, (238, 96, 144)),
+    (0.28, 0.05, 1.40, (252, 146, 182)),
+    (0.62, 0.95, 1.30, (198, 64, 114)),
+    (0.92, 0.08, 1.45, (170, 42, 86)),
+    (0.50, 0.50, 1.10, (214, 84, 132)),
+]
 
 FONT_JP = r"C:\Windows\Fonts\YuGothB.ttc"        # の
 FONT_LATIN = r"C:\Windows\Fonts\seguisb.ttf"     # Flora / PiliPlus
@@ -40,7 +62,73 @@ ANDROID_RES = os.path.join(ROOT, "android", "app", "src", "main", "res")
 PHONE_RES = os.path.join(ROOT, "phone", "assets", "icon", "res")
 
 
-def render_glyph(ink_height: int, boldness: int) -> Image.Image:
+# --------------------------------------------------------------------------
+# 莫奈底：低分辨率逐像素算多团径向晕染，再放大 —— 天然得到柔和渐变
+# --------------------------------------------------------------------------
+def monet_plate(size: int, scale: float = 1.0, blobs=None) -> Image.Image:
+    """生成莫奈（Material You 风格）粉调暗底。
+
+    scale：晕染的缩放系数，banner 这种长条要按高度算，避免被拉扁。
+    """
+    work = min(256, max(96, size // 2))
+    img = Image.new("RGB", (work, work), BASE)
+    px = img.load()
+
+    blobs = [
+        (cx * work, cy * work, r * work * scale, col)
+        for cx, cy, r, col in (blobs or BLOBS)
+    ]
+
+    for y in range(work):
+        for x in range(work):
+            # 归一化软混合：权重和 >=1 时按比例插值（团心颜色纯正、交界平滑无接缝），
+            # <1 时向底色插值，边缘自然收暗。
+            acc = [0.0, 0.0, 0.0]
+            total = 0.0
+            for cx, cy, rad, (br, bg, bb) in blobs:
+                d = math.hypot(x - cx, y - cy) / max(rad, 1e-6)
+                if d >= 1.0:
+                    continue
+                w = (1.0 - d) ** 2.4
+                total += w
+                acc[0] += br * w
+                acc[1] += bg * w
+                acc[2] += bb * w
+            if total <= 1e-6:
+                px[x, y] = BASE
+                continue
+            k = min(1.0, total)
+            px[x, y] = (
+                int(acc[0] / total * k + BASE[0] * (1 - k)),
+                int(acc[1] / total * k + BASE[1] * (1 - k)),
+                int(acc[2] / total * k + BASE[2] * (1 - k)),
+            )
+
+    out = img.resize((size, size), Image.LANCZOS).filter(
+        ImageFilter.GaussianBlur(max(2, size // 60))
+    )
+    return out.convert("RGBA")
+
+
+def vignette(img: Image.Image, strength: float = 0.28) -> Image.Image:
+    """四角压暗一点，让中间的字更跳。支持非正方形（banner）。"""
+    w, h = img.size
+    mask = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(mask)
+    inset = min(w, h) * 0.06
+    d.ellipse(
+        (inset, inset, w - inset, h - inset),
+        fill=int(255 * strength),
+    )
+    mask = mask.filter(ImageFilter.GaussianBlur(min(w, h) // 8))
+    dark = Image.new("RGBA", (w, h), (12, 6, 10, 255))
+    return Image.composite(img, dark, mask.point(lambda v: 255 - v))
+
+
+# --------------------------------------------------------------------------
+# 「の」
+# --------------------------------------------------------------------------
+def render_glyph(ink_height: int, boldness: int, color=GLYPH) -> Image.Image:
     """把「の」渲染成指定墨迹高度、裁剪到墨迹的 RGBA 图。"""
     font = ImageFont.truetype(FONT_JP, int(ink_height * 1.6))
     canvas = Image.new("RGBA", (ink_height * 3, ink_height * 3), (0, 0, 0, 0))
@@ -49,20 +137,42 @@ def render_glyph(ink_height: int, boldness: int) -> Image.Image:
         (ink_height, ink_height),
         "の",
         font=font,
-        fill=WHITE,
+        fill=color,
         stroke_width=boldness,
-        stroke_fill=WHITE,
+        stroke_fill=color,
     )
     bbox = canvas.getbbox()
     if bbox is None:
         raise RuntimeError("の 渲染失败")
     glyph = canvas.crop(bbox)
-    # 缩放到目标墨迹高度（宽按比例）
     scale = ink_height / glyph.height
     w = max(1, round(glyph.width * scale))
     return glyph.resize((w, ink_height), Image.LANCZOS)
 
 
+def with_glow(plate: Image.Image, glyph: Image.Image, alpha: int = 150) -> Image.Image:
+    """在底色上叠「の」，字后加一层粉色柔光。"""
+    size = plate.size[0]
+    x = (size - glyph.width) // 2
+    y = (size - glyph.height) // 2
+
+    halo = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    tinted = Image.new("RGBA", glyph.size, GLOW + (255,))
+    halo.paste(tinted, (x, y), glyph)
+    halo = halo.filter(ImageFilter.GaussianBlur(max(2, size // 12)))
+
+    out = plate.copy()
+    if alpha > 0:
+        faded = halo.copy()
+        faded.putalpha(faded.getchannel("A").point(lambda v: int(v * alpha / 255)))
+        out.alpha_composite(faded)
+    out.alpha_composite(glyph, (x, y))
+    return out
+
+
+# --------------------------------------------------------------------------
+# 圆角 / 方块 / 自适应前景
+# --------------------------------------------------------------------------
 def rounded_mask(size: int, radius_ratio: float = 0.22) -> Image.Image:
     mask = Image.new("L", (size, size), 0)
     d = ImageDraw.Draw(mask)
@@ -72,44 +182,40 @@ def rounded_mask(size: int, radius_ratio: float = 0.22) -> Image.Image:
 
 
 def make_square(size: int, glyph: Image.Image) -> Image.Image:
-    """粉色圆角方块 + 居中的白色「の」（墨迹居中）。"""
-    bg = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    plate = Image.new("RGBA", (size, size), PINK)
-    bg.paste(plate, (0, 0), rounded_mask(size))
-    x = (size - glyph.width) // 2
-    y = (size - glyph.height) // 2
-    bg.alpha_composite(glyph, (x, y))
-    return bg
+    """圆角方形图标（老系统 / 桌面直接用这张）。"""
+    plate = vignette(monet_plate(size))
+    img = with_glow(plate, glyph)
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(img, (0, 0), rounded_mask(size))
+    return out
 
 
 def make_foreground(size: int, glyph: Image.Image) -> Image.Image:
-    """自适应图标前景：**整块粉底** + 白色「の」（限制在安全区内）。
-
-    为什么前景也铺满粉底：国内一些启动器（小米/华为主题）对 adaptive-icon 的
-    `@color` 背景支持不好，只画 foreground，结果图标就成了「白の + 黑底」的黑白图标。
-    把粉底画进前景图，任何只画 foreground 的启动器也能看到粉色。
-    """
-    fg = Image.new("RGBA", (size, size), PINK)
-    x = (size - glyph.width) // 2
-    y = (size - glyph.height) // 2
-    fg.alpha_composite(glyph, (x, y))
-    return fg
+    """自适应图标前景：整块莫奈底 + 亮字（只画前景的启动器也能看到正确效果）。"""
+    plate = vignette(monet_plate(size))
+    return with_glow(plate, glyph)
 
 
-def text_size(draw: ImageDraw.ImageDraw, text: str, font) -> tuple[int, int, int, int]:
-    return draw.textbbox((0, 0), text, font=font)
-
-
+# --------------------------------------------------------------------------
+# Banner
+# --------------------------------------------------------------------------
 def make_banner(w: int = 640, h: int = 360) -> Image.Image:
-    img = Image.new("RGBA", (w, h), PINK)
+    # 长条：按高度算晕染，避免被拉扁
+    plate = monet_plate(h, blobs=BANNER_BLOBS).resize((w, h), Image.LANCZOS)
+    img = vignette(plate, 0.18)
 
-    # 左侧「の」：墨迹高度 0.44h，中心放在 x=0.20w
-    glyph = render_glyph(int(h * 0.44), boldness=max(1, h // 180))
-    gx = int(w * 0.20) - glyph.width // 2
+    # 左侧「の」：墨迹高度 0.42h
+    glyph = render_glyph(int(h * 0.36), boldness=max(1, h // 160))
+    gx = int(w * 0.175) - glyph.width // 2
     gy = (h - glyph.height) // 2
+
+    halo = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    halo.paste(Image.new("RGBA", glyph.size, GLOW + (255,)), (gx, gy), glyph)
+    halo = halo.filter(ImageFilter.GaussianBlur(h // 12))
+    img.alpha_composite(halo)
     img.alpha_composite(glyph, (gx, gy))
 
-    # 右侧文字先画在透明条上，按墨迹裁剪后再整体居中，避免行距/基线算歪
+    # 右侧文字：先画在透明条上，按墨迹裁剪后整体居中
     strip = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(strip)
     f_latin = ImageFont.truetype(FONT_LATIN, int(h * 0.150))
@@ -119,15 +225,14 @@ def make_banner(w: int = 640, h: int = 360) -> Image.Image:
     baseline = int(h * 0.46)
     x = 0
     for t, f in (("Flora", f_latin), ("の", f_jp), ("PiliPlus", f_latin)):
-        d.text((x, baseline), t, font=f, fill=WHITE, anchor="ls")
+        d.text((x, baseline), t, font=f, fill=GLYPH, anchor="ls")
         x += d.textlength(t, font=f)
-    d.text((0, baseline + int(h * 0.115)), "B站电视端", font=f_cn, fill=WHITE, anchor="ls")
+    d.text((0, baseline + int(h * 0.115)), "B站电视端", font=f_cn, fill=(255, 197, 214), anchor="ls")
 
     bbox = strip.getbbox()
     if bbox is None:
         raise RuntimeError("banner 文字渲染失败")
     text_block = strip.crop(bbox)
-
     left = int(w * 0.395)
     top = (h - text_block.height) // 2
     img.alpha_composite(text_block, (left, top))
@@ -136,7 +241,8 @@ def make_banner(w: int = 640, h: int = 360) -> Image.Image:
 
 def save(img: Image.Image, path: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    img.save(path)
+    if path.endswith(".png"):
+        img.save(path)
     print("  %-72s %s" % (os.path.relpath(path, ROOT), img.size))
 
 
@@ -145,20 +251,18 @@ def main() -> None:
     print("生成图标：")
     for density, (legacy, foreground) in DENSITIES.items():
         for base in (ANDROID_RES, PHONE_RES):
-            g_legacy = render_glyph(int(legacy * 0.42), boldness=max(1, legacy // 96))
+            g_legacy = render_glyph(int(legacy * 0.37), boldness=max(1, legacy // 120))
             save(make_square(legacy, g_legacy), os.path.join(base, f"mipmap-{density}", "ic_launcher.png"))
-            g_fg = render_glyph(int(foreground * 0.40), boldness=max(1, foreground // 160))
+            g_fg = render_glyph(int(foreground * 0.35), boldness=max(1, foreground // 200))
             save(make_foreground(foreground, g_fg), os.path.join(base, f"mipmap-{density}", "ic_launcher_fg.png"))
 
     print("生成 banner / 商店图：")
     banner = make_banner()
     save(banner, os.path.join(ANDROID_RES, "drawable-xhdpi", "app_banner.png"))
     save(banner, os.path.join(ANDROID_RES, "drawable-xxhdpi", "app_banner.png"))
-    store = make_square(512, render_glyph(int(512 * 0.44), boldness=10))
+    store = make_square(512, render_glyph(int(512 * 0.37), boldness=9))
     save(store, os.path.join(ROOT, "phone", "assets", "icon", "playstore.png"))
 
-    # 启动图：原来那张是上游 PiliPlus 的绿色 logo，深色模式下衬在黑底上，
-    # 启动稍慢就像「黑屏」。换成同一套粉色 の。
     print("生成启动图：")
     for density, size in {
         "mdpi": 128,
@@ -167,18 +271,25 @@ def main() -> None:
         "xxhdpi": 384,
         "xxxhdpi": 512,
     }.items():
-        splash = make_square(size, render_glyph(int(size * 0.46), boldness=max(1, size // 120)))
+        splash = make_square(size, render_glyph(int(size * 0.40), boldness=max(1, size // 165)))
         for night in (False, True):
             base = "drawable-night" if night else "drawable"
             save(splash, os.path.join(ANDROID_RES, f"{base}-{density}", "splash.png"))
 
     if preview:
-        sheet = Image.new("RGBA", (1080, 360), (250, 250, 250, 255))
-        sheet.alpha_composite(make_square(320, render_glyph(160, 6)).resize((320, 320)), (10, 20))
-        sheet.alpha_composite(banner.resize((540, 304)), (360, 28))
-        sheet.alpha_composite(make_square(256, render_glyph(128, 5)), (410, 60))
         out = os.path.join(ROOT, "work", "_icons_preview.png")
         os.makedirs(os.path.dirname(out), exist_ok=True)
+        sheet = Image.new("RGBA", (1180, 420), (245, 245, 248, 255))
+        sheet.alpha_composite(make_square(256, render_glyph(102, 2)), (30, 40))
+        sheet.alpha_composite(make_square(160, render_glyph(64, 2)), (30, 316 - 20))
+        # 自适应：圆形遮罩预览
+        fg = make_foreground(256, render_glyph(97, 2))
+        circle = Image.new("L", (256, 256), 0)
+        ImageDraw.Draw(circle).ellipse((0, 0, 255, 255), fill=255)
+        masked = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+        masked.paste(fg, (0, 0), circle)
+        sheet.alpha_composite(masked, (320, 40))
+        sheet.alpha_composite(banner.resize((533, 300), Image.LANCZOS), (610, 60))
         sheet.save(out)
         print("预览:", out)
 
