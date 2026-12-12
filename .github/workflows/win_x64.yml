@@ -55,12 +55,8 @@ jobs:
 
       - name: Build native Windows x64 app
         run: |
-          $helpText = flutter build windows --help --verbose | Out-String
-          if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect Flutter Windows build options' }
-          $buildFlags = @('--release', '--no-pub', '--dart-define=flora.mode=tv', '--dart-define=flora.windowsTest=true', "--dart-define=pili.hash=$env:GITHUB_SHA")
-          # Some Flutter versions choose Windows target architecture solely from the host.
-          if ($helpText -match '--target-platform\b') { $buildFlags += '--target-platform=windows-x64' }
-          flutter build windows @buildFlags
+          # Flutter 3.47 selects the native architecture from the runner.
+          flutter build windows --release --no-pub --dart-define=flora.mode=tv --dart-define=flora.windowsTest=true "--dart-define=pili.hash=$env:GITHUB_SHA"
           if ($LASTEXITCODE -ne 0) { throw 'Windows x64 build failed' }
 
       - name: Include app-local runtime DLLs
