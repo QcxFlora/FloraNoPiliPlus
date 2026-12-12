@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/floating_navigation_bar.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -254,11 +255,34 @@ class _MainAppState extends PopScopeState<MainApp>
                       _padding.left,
                 ),
                 child: NavigationDrawerTheme(
-                  // 尺寸只有一套：电视、桌面、手机共用主题默认的导航样式。
-                  // 不要再按 _isTv 放大行高/图标/字号——那样手机测试包和电视上看的不一样。
-                  data:
-                      Theme.of(context).navigationDrawerTheme ??
-                      const NavigationDrawerThemeData(),
+                  // 档案终端视觉：不用圆角胶囊指示器，改成**直角极浅底 + 主题色文字**，
+                  // 行高按规范 48（原来 64 是"电视放大"，已废弃）。
+                  data: NavigationDrawerThemeData(
+                    tileHeight: FloraTokens.rowHeight,
+                    indicatorColor: _colorScheme.primary.withValues(alpha: 0.10),
+                    indicatorShape: const RoundedRectangleBorder(
+                      borderRadius: .all(.circular(FloraTokens.radiusTiny)),
+                    ),
+                    labelTextStyle: WidgetStateProperty.resolveWith(
+                      (states) => TextStyle(
+                        fontSize: FloraTokens.fontContent,
+                        fontWeight: states.contains(WidgetState.selected)
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: states.contains(WidgetState.selected)
+                            ? _colorScheme.primary
+                            : _colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    iconTheme: WidgetStateProperty.resolveWith(
+                      (states) => IconThemeData(
+                        size: FloraTokens.iconSizeLarge,
+                        color: states.contains(WidgetState.selected)
+                            ? _colorScheme.primary
+                            : _colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                   child: NavigationDrawer(
                     /// apply `lib/scripts/navigation_drawer.patch`
                     flex: 5,
@@ -267,16 +291,12 @@ class _MainAppState extends PopScopeState<MainApp>
                     selectedIndex: _mainController.selectedIndex.value,
                     header: Expanded(flex: 4, child: userAndSearchVertical()),
                     tilePadding: const EdgeInsets.symmetric(
-                      vertical: 5,
-                      horizontal: 12,
+                      vertical: FloraTokens.sp1,
+                      horizontal: FloraTokens.sp3,
                     ),
-                    indicatorShape: _mainController.hideSideBarLabel
-                        ? const RoundedRectangleBorder(
-                            borderRadius: .all(.circular(12)),
-                          )
-                        : const RoundedRectangleBorder(
-                            borderRadius: .all(.circular(16)),
-                          ),
+                    indicatorShape: const RoundedRectangleBorder(
+                      borderRadius: .all(.circular(FloraTokens.radiusTiny)),
+                    ),
                     children: _mainController.navigationBars
                         .map(
                           (e) => NavigationDrawerDestination(
@@ -303,10 +323,31 @@ class _MainAppState extends PopScopeState<MainApp>
       }
       return Obx(
         () => NavigationRailTheme(
-          // 尺寸只有一套：不再按 _isTv 放大图标/字号/导轨宽度
-          data:
-              Theme.of(context).navigationRailTheme ??
-              const NavigationRailThemeData(),
+          // 与抽屉保持一致：直角极浅底指示器、行高 48、字号 14、图标 20
+          data: NavigationRailThemeData(
+            minWidth: 88,
+            indicatorColor: _colorScheme.primary.withValues(alpha: 0.10),
+            indicatorShape: const RoundedRectangleBorder(
+              borderRadius: .all(.circular(FloraTokens.radiusTiny)),
+            ),
+            selectedIconTheme: IconThemeData(
+              size: FloraTokens.iconSizeLarge,
+              color: _colorScheme.primary,
+            ),
+            unselectedIconTheme: IconThemeData(
+              size: FloraTokens.iconSizeLarge,
+              color: _colorScheme.onSurfaceVariant,
+            ),
+            selectedLabelTextStyle: TextStyle(
+              fontSize: FloraTokens.fontContent,
+              fontWeight: FontWeight.w600,
+              color: _colorScheme.primary,
+            ),
+            unselectedLabelTextStyle: TextStyle(
+              fontSize: FloraTokens.fontContent,
+              color: _colorScheme.onSurfaceVariant,
+            ),
+          ),
           child: NavigationRail(
             groupAlignment: 0.5,
             labelType: _mainController.hideSideBarLabel ? .none : .selected,

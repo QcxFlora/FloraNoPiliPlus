@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
 import 'package:PiliPlus/http/search.dart';
@@ -94,11 +95,23 @@ class VideoCardV extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         Card(
+          // 档案终端视觉：直角平面 + 细线，无阴影、无大圆角。
+          // 代价是封面四角也是直的——这正是那套设计要的效果（避免"卡片感"）。
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(FloraTokens.radiusTiny),
+            side: BorderSide(
+              color: FloraTokens.line(Theme.of(context).colorScheme),
+              width: FloraTokens.hairline,
+            ),
+          ),
           child: InkWell(
             onTap: onPushDetail,
             onLongPress: onLongPress,
             onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-            borderRadius: const .all(.circular(12)),
+            borderRadius: const .all(.circular(FloraTokens.radiusTiny)),
             child: Column(
               crossAxisAlignment: .start,
               children: [
@@ -115,7 +128,7 @@ class VideoCardV extends StatelessWidget {
                             src: videoItem.cover,
                             width: maxWidth,
                             height: maxHeight,
-                            borderRadius: const .vertical(top: .circular(12)),
+                            borderRadius: BorderRadius.zero,
                           ),
                           if (videoItem.duration > 0)
                             PBadge(
@@ -154,7 +167,13 @@ class VideoCardV extends StatelessWidget {
     final double ownerFontSize = theme.textTheme.labelMedium?.fontSize ?? 12;
     return Expanded(
       child: Padding(
-        padding: const .fromLTRB(6, 5, 6, 5),
+        // 档案终端是「紧凑行」：卡片内边距 8/6，信息密度优先
+        padding: const .fromLTRB(
+          FloraTokens.sp2,
+          FloraTokens.sp1 + 2,
+          FloraTokens.sp2,
+          FloraTokens.sp1 + 2,
+        ),
         child: Column(
           crossAxisAlignment: .start,
           children: [
@@ -163,9 +182,9 @@ class VideoCardV extends StatelessWidget {
                 videoItem.title,
                 maxLines: 2,
                 overflow: .ellipsis,
-                style: TextStyle(
-                  fontSize: null,
-                  height: 1.38,
+                style: const TextStyle(
+                  fontSize: FloraTokens.fontCardTitle,
+                  height: 1.35,
                 ),
               ),
             ),

@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/video_progress_indicator.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
+import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/horizontal_video_model.dart';
@@ -48,10 +49,20 @@ class VideoCardH extends StatelessWidget {
             onLongPress: onLongPress,
             onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
             onTap: onTap ?? () => pushVideoH(videoItem),
-            child: Padding(
+            child: Container(
+              // 横卡在档案终端视觉里是「一行记录」：靠一条底部细线分隔，
+              // 不用边框、不用阴影，避免堆成一摞卡片。
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: FloraTokens.line(theme.colorScheme),
+                    width: FloraTokens.hairline,
+                  ),
+                ),
+              ),
               padding: const .symmetric(
                 horizontal: Style.safeSpace,
-                vertical: 5,
+                vertical: FloraTokens.sp2,
               ),
               child: Row(
                 crossAxisAlignment: .start,

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 电视端全局焦点指示 + 自动滚动。
@@ -9,8 +10,9 @@ import 'package:material_ui/material_ui.dart';
 /// - 在整棵树之上用一个 Overlay 画描边，任何能获得焦点的控件都能被看见。
 ///
 /// 两件事：
-/// 1. 焦点变化时给焦点控件画一圈主色**描边**（2.5px，不加发光——发光会把
-///    周围整片染成主题色，看起来像给屏幕蒙了层滤镜）；
+/// 1. 焦点变化时给焦点控件画一圈**直角细描边**（1.5px，无圆角、无发光）。
+///    这是照 Rhine Music DataBase 的做法（它的 Overlay.qml 就是 `border.width: 1`）：
+///    焦点靠一条清晰的线表达，不靠染色、不靠光晕、不靠放大。
 /// 2. 焦点**真的快要移出可视区时**才调用 [Scrollable.ensureVisible]，
 ///    并且把焦点停在视口 35% 处，不让它贴着上下边缘。
 ///
@@ -153,18 +155,20 @@ class _TvFocusIndicatorState extends State<TvFocusIndicator> {
             // 位置变化时有轻微跟随动画，视线容易追上
             duration: const Duration(milliseconds: 110),
             curve: Curves.easeOut,
-            left: rect.left - 3,
-            top: rect.top - 3,
-            width: rect.width + 6,
-            height: rect.height + 6,
+            left: rect.left - 2,
+            top: rect.top - 2,
+            width: rect.width + 4,
+            height: rect.height + 4,
             child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  // 焦点靠**描边**表达，不加外发光。
-                  // 之前那圈 blur 20 / alpha 0.55 的粉色光晕会把周围整片染粉，
-                  // 看起来像"整个屏幕蒙了粉色滤镜"——不是 Material 也不是 Leanback 的做法。
-                  border: Border.all(color: primary, width: 2.5),
+                  // 直角 + 细线，和 Rhine 的档案终端一致。
+                  // 圆角会让人误以为是"卡片"，而卡片在这套视觉里是被明确禁止的。
+                  borderRadius: BorderRadius.zero,
+                  border: Border.all(
+                    color: primary,
+                    width: FloraTokens.focusWidth,
+                  ),
                 ),
               ),
             ),
