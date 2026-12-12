@@ -83,8 +83,13 @@ def make_square(size: int, glyph: Image.Image) -> Image.Image:
 
 
 def make_foreground(size: int, glyph: Image.Image) -> Image.Image:
-    """自适应图标前景：透明底，白色「の」限制在安全区内。"""
-    fg = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    """自适应图标前景：**整块粉底** + 白色「の」（限制在安全区内）。
+
+    为什么前景也铺满粉底：国内一些启动器（小米/华为主题）对 adaptive-icon 的
+    `@color` 背景支持不好，只画 foreground，结果图标就成了「白の + 黑底」的黑白图标。
+    把粉底画进前景图，任何只画 foreground 的启动器也能看到粉色。
+    """
+    fg = Image.new("RGBA", (size, size), PINK)
     x = (size - glyph.width) // 2
     y = (size - glyph.height) // 2
     fg.alpha_composite(glyph, (x, y))
@@ -140,16 +145,16 @@ def main() -> None:
     print("生成图标：")
     for density, (legacy, foreground) in DENSITIES.items():
         for base in (ANDROID_RES, PHONE_RES):
-            g_legacy = render_glyph(int(legacy * 0.50), boldness=max(1, legacy // 48))
+            g_legacy = render_glyph(int(legacy * 0.42), boldness=max(1, legacy // 96))
             save(make_square(legacy, g_legacy), os.path.join(base, f"mipmap-{density}", "ic_launcher.png"))
-            g_fg = render_glyph(int(foreground * 0.46), boldness=max(1, foreground // 108))
+            g_fg = render_glyph(int(foreground * 0.40), boldness=max(1, foreground // 160))
             save(make_foreground(foreground, g_fg), os.path.join(base, f"mipmap-{density}", "ic_launcher_fg.png"))
 
     print("生成 banner / 商店图：")
     banner = make_banner()
     save(banner, os.path.join(ANDROID_RES, "drawable-xhdpi", "app_banner.png"))
     save(banner, os.path.join(ANDROID_RES, "drawable-xxhdpi", "app_banner.png"))
-    store = make_square(512, render_glyph(int(512 * 0.50), boldness=10))
+    store = make_square(512, render_glyph(int(512 * 0.44), boldness=10))
     save(store, os.path.join(ROOT, "phone", "assets", "icon", "playstore.png"))
 
     # 启动图：原来那张是上游 PiliPlus 的绿色 logo，深色模式下衬在黑底上，
@@ -162,7 +167,7 @@ def main() -> None:
         "xxhdpi": 384,
         "xxxhdpi": 512,
     }.items():
-        splash = make_square(size, render_glyph(int(size * 0.52), boldness=max(1, size // 110)))
+        splash = make_square(size, render_glyph(int(size * 0.46), boldness=max(1, size // 120)))
         for night in (False, True):
             base = "drawable-night" if night else "drawable"
             save(splash, os.path.join(ANDROID_RES, f"{base}-{density}", "splash.png"))

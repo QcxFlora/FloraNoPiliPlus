@@ -22,9 +22,10 @@ KEYSTORE_SRC = ROOT / "android" / "app" / "flora-release.jks"
 SNIPPET = """
     // 固定签名（CI 注入）：与电视端共用 android/app/flora-release.jks，
     // 保证手机端也能覆盖升级。详见 tools/patch_phone_signing.py
-    val floraKeyProps = java.util.Properties().apply {
-        val f = rootProject.file("key.properties")
-        if (f.exists()) f.inputStream().use { load(it) }
+    val floraKeyProps = Properties()
+    val floraKeyFile = rootProject.file("key.properties")
+    if (floraKeyFile.exists()) {
+        floraKeyFile.inputStream().use { floraKeyProps.load(it) }
     }
     signingConfigs {
         create("floraRelease") {
@@ -68,6 +69,11 @@ def main() -> int:
             'signingConfig = signingConfigs.getByName("debug")',
             'signingConfig = signingConfigs.getByName("floraRelease")',
         )
+        # Kotlin DSL 里 `java` 被 JavaPluginExtension 占用了，
+        # 直接写 java.util.Properties() 会报 Unresolved reference 'util'，
+        # 所以在文件最前面补 import（必须在 plugins {} 之前）。
+        if "import java.util.Properties" not in text:
+            text = "import java.util.Properties\n\n" + text
         gradle.write_text(text, encoding="utf-8")
 
     ok = "floraRelease" in gradle.read_text(encoding="utf-8")

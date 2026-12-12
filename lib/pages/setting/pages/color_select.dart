@@ -9,7 +9,6 @@ import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
-import 'package:PiliPlus/pages/setting/slide_color_picker.dart';
 import 'package:PiliPlus/pages/setting/widgets/popup_item.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
@@ -22,6 +21,10 @@ import 'package:collection/collection.dart';
 import 'package:flex_seed_scheme/flex_seed_scheme.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// 电视端允许的预设基色（colorThemeTypes 的下标）：
+/// 品牌粉、红、橙、琥珀、浅绿、青、蓝、深紫。
+const List<int> kThemePresetIndexes = [0, 2, 3, 4, 7, 9, 12, 15];
 
 class ColorSelectPage extends StatefulWidget {
   const ColorSelectPage({super.key});
@@ -150,94 +153,43 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
         runSpacing: 18,
         alignment: .center,
         children: [
-          Builder(
-            builder: (context) {
-              final isCurr = currentColor > colorThemeTypes.length;
-              final color = isCurr
-                  ? Color(currentColor)
-                  : colorThemeTypes[currentColor].color;
-              return GestureDetector(
-                behavior: .opaque,
-                onTap: () {
-                  showDialog(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      clipBehavior: .hardEdge,
-                      contentPadding: const .symmetric(vertical: 16),
-                      title: const Text('Color Picker'),
-                      content: SlideColorPicker(
-                        color: color,
-                        onChanged: (Color? color) {
-                          if (color != null) {
-                            final res = color.toARGB32();
-                            ctr.currentColor.value = res;
-                            GStorage.setting
-                                .put(SettingBoxKey.customColor, res)
-                                .whenComplete(Get.updateMyAppTheme);
-                          }
-                        },
+          // 电视端只用几个预设基色：色板太大用遥控器走不过来，也不提供「自定义」取色。
+          // 整套配色仍然由选中的基色自动生成（动态取色），只是颜色来源限定在这几个里。
+          for (final i in kThemePresetIndexes)
+            Builder(
+              builder: (context) {
+                final color = colorThemeTypes[i].color;
+                final isCurr = currentColor == i;
+                return GestureDetector(
+                  behavior: .opaque,
+                  onTap: () {
+                    ctr.currentColor.value = i;
+                    GStorage.setting
+                        .put(SettingBoxKey.customColor, i)
+                        .whenComplete(Get.updateMyAppTheme);
+                  },
+                  child: Column(
+                    spacing: 3,
+                    children: [
+                      ColorPalette(
+                        colorScheme: color.asColorSchemeSeed(
+                          _dynamicSchemeVariant,
+                          theme.brightness,
+                        ),
+                        selected: isCurr,
                       ),
-                    ),
-                  );
-                },
-                child: Column(
-                  spacing: 3,
-                  children: [
-                    ColorPalette(
-                      colorScheme: color.asColorSchemeSeed(
-                        _dynamicSchemeVariant,
-                        theme.brightness,
+                      Text(
+                        colorThemeTypes[i].label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isCurr ? null : theme.colorScheme.outline,
+                        ),
                       ),
-                      selected: isCurr,
-                    ),
-                    Text(
-                      '自定义',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isCurr
-                            ? null
-                            : theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-          ...colorThemeTypes.mapIndexed(
-            (i, e) {
-              final color = e.color;
-              final isCurr = currentColor == i;
-              return GestureDetector(
-                behavior: .opaque,
-                onTap: () {
-                  ctr.currentColor.value = i;
-                  GStorage.setting
-                      .put(SettingBoxKey.customColor, i)
-                      .whenComplete(Get.updateMyAppTheme);
-                },
-                child: Column(
-                  spacing: 3,
-                  children: [
-                    ColorPalette(
-                      colorScheme: color.asColorSchemeSeed(
-                        _dynamicSchemeVariant,
-                        theme.brightness,
-                      ),
-                      selected: isCurr,
-                    ),
-                    Text(
-                      e.label,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isCurr ? null : theme.colorScheme.outline,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+                    ],
+                  ),
+                );
+              },
+            ),
         ],
       ),
     );

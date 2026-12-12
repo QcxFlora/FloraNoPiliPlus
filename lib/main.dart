@@ -312,9 +312,11 @@ class MyApp extends StatelessWidget {
   /// 为什么不用系统壁纸取色：电视盒子基本没有 Material You 壁纸取色，
   /// 手机上有的话又会把品牌粉冲掉。这里统一按基色生成，效果稳定、可预期。
   static (ThemeData, ThemeData) getAllTheme() {
-    final customColor = Pref.customColor;
-    final brandColor =
-        colorThemeTypes.elementAtOrNull(customColor)?.color ?? Color(customColor);
+    // 基色只能从预设里选：旧版本可能存过自定义 ARGB，越界就回落到品牌粉（下标 0）
+    final rawColor = Pref.customColor;
+    final colorIndex =
+        (rawColor >= 0 && rawColor < colorThemeTypes.length) ? rawColor : 0;
+    final brandColor = colorThemeTypes[colorIndex].color;
     final variant = Pref.schemeVariant;
 
     final lightScheme = brandColor.asColorSchemeSeed(variant, .light);

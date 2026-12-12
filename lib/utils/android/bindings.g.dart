@@ -188,7 +188,7 @@ final class $Runnable$Type$ extends jni$_.JType<Runnable> {
 /// from: `com.qcxflora.floranopiliplus.AndroidHelper`
 extension type AndroidHelper._(jni$_.JObject _$this) implements jni$_.JObject {
   static final _class = jni$_.JClass.forName(
-    r'com/example/piliplus/AndroidHelper',
+    r'com/qcxflora/floranopiliplus/AndroidHelper',
   );
 
   /// The type which includes information such as the signature of this class.
@@ -874,14 +874,14 @@ final class $AndroidHelper$Type$ extends jni$_.JType<AndroidHelper> {
 
   @jni$_.internal
   @core$_.override
-  String get signature => r'Lcom/example/piliplus/AndroidHelper;';
+  String get signature => r'Lcom/qcxflora/floranopiliplus/AndroidHelper;';
 }
 
 /// from: `com.qcxflora.floranopiliplus.AndroidHelper$ToDart`
 extension type AndroidHelper$ToDart._(jni$_.JObject _$this)
     implements jni$_.JObject {
   static final _class = jni$_.JClass.forName(
-    r'com/example/piliplus/AndroidHelper$ToDart',
+    r'com/qcxflora/floranopiliplus/AndroidHelper$ToDart',
   );
 
   /// The type which includes information such as the signature of this class.
@@ -926,5 +926,5 @@ final class $AndroidHelper$ToDart$Type$
 
   @jni$_.internal
   @core$_.override
-  String get signature => r'Lcom/example/piliplus/AndroidHelper$ToDart;';
+  String get signature => r'Lcom/qcxflora/floranopiliplus/AndroidHelper$ToDart;';
 }
