@@ -132,6 +132,12 @@ class VideoCardH extends StatelessWidget {
         ],
       ),
     );
+    // 遥控器：短按 OK 进视频页，长按 OK 直接开始播放
+    return TvPressWrapper(
+      onShortPress: onTap ?? () => pushVideoH(videoItem),
+      onLongPress: () => pushVideoH(videoItem, autoPlay: true),
+      child: card,
+    );
   }
 
   Widget content(ThemeData theme) {
@@ -213,12 +219,6 @@ class VideoCardH extends StatelessWidget {
           ],
         ],
       ),
-    );
-    // 遥控器：短按 OK 进视频页，长按 OK 直接开始播放
-    return TvPressWrapper(
-      onShortPress: onTap ?? () => pushVideoH(videoItem),
-      onLongPress: () => pushVideoH(videoItem, autoPlay: true),
-      child: card,
     );
   }
 }

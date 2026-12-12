@@ -140,6 +140,12 @@ class VideoCardV extends StatelessWidget {
         ),
       ],
     );
+    // 遥控器：短按 OK 进视频页，长按 OK 直接开始播放
+    return TvPressWrapper(
+      onShortPress: onPushDetail,
+      onLongPress: () => onPushDetail(autoPlay: true),
+      child: card,
+    );
   }
 
   Widget content(BuildContext context) {
@@ -259,13 +265,6 @@ class VideoCardV extends StatelessWidget {
           const SizedBox(width: 2),
         ],
       ],
-    );
-    // 遥控器：短按 OK 进视频页，长按 OK 直接开始播放。
-    // 触摸端（手机）仍然走 InkWell 原来的 onTap / onLongPress。
-    return TvPressWrapper(
-      onShortPress: onPushDetail,
-      onLongPress: () => onPushDetail(autoPlay: true),
-      child: card,
     );
   }
 }

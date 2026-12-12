@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyRepeatEvent, KeyUpEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 /// 遥控器「短按 / 长按 OK」识别器。
