@@ -65,53 +65,86 @@ PHONE_RES = os.path.join(ROOT, "phone", "assets", "icon", "res")
 # --------------------------------------------------------------------------
 # 莫奈底：低分辨率逐像素算多团径向晕染，再放大 —— 天然得到柔和渐变
 # --------------------------------------------------------------------------
-def monet_plate(size: int, scale: float = 1.0, blobs=None) -> Image.Image:
-    """生成莫奈（Material You 风格）粉调暗底。
+def _lerp(a, b, k):
+    return tuple(int(a[i] + (b[i] - a[i]) * k) for i in range(3))
 
-    scale：晕染的缩放系数，banner 这种长条要按高度算，避免被拉扁。
-    """
-    work = min(256, max(96, size // 2))
-    img = Image.new("RGB", (work, work), BASE)
+
+def gradient(size: int, stops, angle: float = 140.0) -> Image.Image:
+    """对角线性渐变。stops = [(位置0~1, 颜色), ...]，色相全部走粉。"""
+    img = Image.new("RGB", (size, size))
     px = img.load()
+    rad = math.radians(angle)
+    dx, dy = math.cos(rad), math.sin(rad)
+    proj = [x * dx + y * dy for x, y in ((0, 0), (size, 0), (0, size), (size, size))]
+    lo, hi = min(proj), max(proj)
+    span = hi - lo
+    for y in range(size):
+        for x in range(size):
+            pos = ((x * dx + y * dy) - lo) / span
+            for i in range(len(stops) - 1):
+                t0, c0 = stops[i]
+                t1, c1 = stops[i + 1]
+                if pos <= t1 or i == len(stops) - 2:
+                    k = 0.0 if t1 == t0 else min(1.0, max(0.0, (pos - t0) / (t1 - t0)))
+                    px[x, y] = _lerp(c0, c1, k)
+                    break
+    return img.convert("RGBA")
 
-    blobs = [
-        (cx * work, cy * work, r * work * scale, col)
-        for cx, cy, r, col in (blobs or BLOBS)
-    ]
 
-    for y in range(work):
-        for x in range(work):
-            # 归一化软混合：权重和 >=1 时按比例插值（团心颜色纯正、交界平滑无接缝），
-            # <1 时向底色插值，边缘自然收暗。
-            acc = [0.0, 0.0, 0.0]
-            total = 0.0
-            for cx, cy, rad, (br, bg, bb) in blobs:
-                d = math.hypot(x - cx, y - cy) / max(rad, 1e-6)
-                if d >= 1.0:
-                    continue
-                w = (1.0 - d) ** 2.4
-                total += w
-                acc[0] += br * w
-                acc[1] += bg * w
-                acc[2] += bb * w
-            if total <= 1e-6:
-                px[x, y] = BASE
-                continue
-            k = min(1.0, total)
-            px[x, y] = (
-                int(acc[0] / total * k + BASE[0] * (1 - k)),
-                int(acc[1] / total * k + BASE[1] * (1 - k)),
-                int(acc[2] / total * k + BASE[2] * (1 - k)),
-            )
+def soft_blobs(img: Image.Image, blobs, blur_div: float = 15.0, alpha: int = 140) -> Image.Image:
+    """在渐变上叠几团高斯模糊的色斑：做出莫奈那种「一块亮一块深」的层次。"""
+    size = img.size[0]
+    layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    for cx, cy, r, col in blobs:
+        d.ellipse(
+            (
+                cx * size - r * size,
+                cy * size - r * size,
+                cx * size + r * size,
+                cy * size + r * size,
+            ),
+            fill=col + (alpha,),
+        )
+    layer = layer.filter(ImageFilter.GaussianBlur(size / blur_div))
+    out = img.copy()
+    out.alpha_composite(layer)
+    return out
 
-    out = img.resize((size, size), Image.LANCZOS).filter(
-        ImageFilter.GaussianBlur(max(2, size // 60))
+
+def monet_plate(size: int, wide: bool = False) -> Image.Image:
+    """莫奈（Material You）粉调暗底：亮粉 -> 品牌粉 -> 深莓 的对角渐变 + 柔光。
+
+    不用「径向聚光灯」的原因是那会让四角发灰发脏，粉色相保不住。
+    """
+    plate = gradient(
+        size,
+        [(0.0, (226, 104, 150)), (0.40, (196, 66, 116)), (1.0, (78, 18, 46))],
+        angle=140 if not wide else 120,
     )
-    return out.convert("RGBA")
+    blobs = (
+        [
+            (0.16, 0.20, 0.55, (255, 168, 200)),
+            (0.55, 0.90, 0.50, (52, 14, 34)),
+            (0.92, 0.40, 0.45, (150, 36, 84)),
+        ]
+        if wide
+        else [
+            (0.20, 0.14, 0.42, (255, 172, 200)),
+            (0.90, 0.92, 0.46, (44, 12, 30)),
+        ]
+    )
+    return soft_blobs(plate, blobs, blur_div=15, alpha=140)
 
 
-def vignette(img: Image.Image, strength: float = 0.28) -> Image.Image:
-    """四角压暗一点，让中间的字更跳。支持非正方形（banner）。"""
+# --------------------------------------------------------------------------
+# 「の」
+# --------------------------------------------------------------------------
+def vignette(img: Image.Image, strength: float = 0.22) -> Image.Image:
+    """四角压暗一点，让中间的字更跳。支持非正方形（banner）。
+
+    压向「暗粉」而不是近黑：边角保持粉色相，不会发灰发脏。
+    """
     w, h = img.size
     mask = Image.new("L", (w, h), 0)
     d = ImageDraw.Draw(mask)
@@ -121,13 +154,10 @@ def vignette(img: Image.Image, strength: float = 0.28) -> Image.Image:
         fill=int(255 * strength),
     )
     mask = mask.filter(ImageFilter.GaussianBlur(min(w, h) // 8))
-    dark = Image.new("RGBA", (w, h), (12, 6, 10, 255))
+    dark = Image.new("RGBA", (w, h), (34, 12, 24, 255))
     return Image.composite(img, dark, mask.point(lambda v: 255 - v))
 
 
-# --------------------------------------------------------------------------
-# 「の」
-# --------------------------------------------------------------------------
 def render_glyph(ink_height: int, boldness: int, color=GLYPH) -> Image.Image:
     """把「の」渲染成指定墨迹高度、裁剪到墨迹的 RGBA 图。"""
     font = ImageFont.truetype(FONT_JP, int(ink_height * 1.6))
@@ -201,7 +231,7 @@ def make_foreground(size: int, glyph: Image.Image) -> Image.Image:
 # --------------------------------------------------------------------------
 def make_banner(w: int = 640, h: int = 360) -> Image.Image:
     # 长条：按高度算晕染，避免被拉扁
-    plate = monet_plate(h, blobs=BANNER_BLOBS).resize((w, h), Image.LANCZOS)
+    plate = monet_plate(h, wide=True).resize((w, h), Image.LANCZOS)
     img = vignette(plate, 0.18)
 
     # 左侧「の」：墨迹高度 0.42h

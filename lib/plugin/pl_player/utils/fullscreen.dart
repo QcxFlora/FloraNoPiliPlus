@@ -33,6 +33,11 @@ Future<void>? _setPreferredOrientations(List<DeviceOrientation> orientations) {
   return SystemChrome.setPreferredOrientations(orientations);
 }
 
+/// 电视端固定横屏：左/右横屏都允许，竖屏一律不给。
+Future<void>? tvLandscapeMode() {
+  return _setPreferredOrientations(const [.landscapeLeft, .landscapeRight]);
+}
+
 Future<void>? portraitUpMode() {
   return _setPreferredOrientations(const [.portraitUp]);
 }

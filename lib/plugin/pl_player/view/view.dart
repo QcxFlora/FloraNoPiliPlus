@@ -97,6 +97,7 @@ class PLVideoPlayer extends StatefulWidget {
     this.danmuWidget,
     this.showEpisodes,
     this.showViewPoints,
+    this.tvOverlay,
     this.fill = Colors.black,
     this.alignment = Alignment.center,
     super.key,
@@ -112,6 +113,10 @@ class PLVideoPlayer extends StatefulWidget {
   final Widget? danmuWidget;
   final ugc.ShowEpisodes? showEpisodes;
   final VoidCallback? showViewPoints;
+
+  /// 电视端大号覆盖控制层（由视频页传入，遥控器按键呼出），
+  /// 叠放在播放器最上层，不参与默认焦点遍历顺序
+  final Widget? tvOverlay;
   final Color fill;
   final Alignment alignment;
 
@@ -1568,14 +1573,18 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         ),
 
         // 头部、底部控制条
+        // 电视端：这条控制条里的音量/全屏/设置等小图标会被遥控器焦点逐个遍历，
+        // 而用户实际需要的是大号覆盖控制层，因此电视端整条控制条禁止获取焦点。
         Positioned.fill(
           top: -1,
           bottom: -1,
           child: ClipRect(
-            child: RepaintBoundary(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
+            child: ExcludeFocus(
+              excluding: PlatformUtils.isTv,
+              child: RepaintBoundary(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
                   AppBarAni(
                     isTop: true,
                     controller: _animationController,
@@ -1611,6 +1620,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   ),
                 ],
               ),
+            ),
             ),
           ),
         ),
@@ -1969,6 +1979,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   )
                 : const SizedBox.shrink();
           }),
+        // 电视端：大号覆盖控制层，放在 Stack 最上层，避免被控制条/弹幕遮挡
+        if (widget.tvOverlay != null)
+          Positioned.fill(child: widget.tvOverlay!),
       ],
     );
     if (PlatformUtils.isDesktop) {

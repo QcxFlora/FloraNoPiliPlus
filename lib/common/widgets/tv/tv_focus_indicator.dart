@@ -120,20 +120,21 @@ class _TvFocusIndicatorState extends State<TvFocusIndicator> {
             // 位置变化时有轻微跟随动画，视线容易追上
             duration: const Duration(milliseconds: 110),
             curve: Curves.easeOut,
-            left: rect.left - 3,
-            top: rect.top - 3,
-            width: rect.width + 6,
-            height: rect.height + 6,
+            left: rect.left - 4,
+            top: rect.top - 4,
+            width: rect.width + 8,
+            height: rect.height + 8,
             child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: primary, width: 3),
+                  borderRadius: BorderRadius.circular(14),
+                  // 一米外也要看得见：4px 描边 + 外发光
+                  border: Border.all(color: primary, width: 4),
                   boxShadow: [
                     BoxShadow(
-                      color: primary.withValues(alpha: 0.45),
-                      blurRadius: 16,
-                      spreadRadius: 1,
+                      color: primary.withValues(alpha: 0.55),
+                      blurRadius: 20,
+                      spreadRadius: 2,
                     ),
                   ],
                 ),

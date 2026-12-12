@@ -69,6 +69,20 @@ abstract final class ThemeUtils {
           : null,
       highlightColor: PlatformUtils.isTv ? Colors.transparent : null,
       splashFactory: PlatformUtils.isTv ? NoSplash.splashFactory : null,
+      // 电视端整体放大一档：图标大一点、列表行高一点、开关/按钮的点击区域大一点
+      iconTheme: PlatformUtils.isTv
+          ? IconThemeData(size: 26, color: colorScheme.onSurface)
+          : null,
+      listTileTheme: PlatformUtils.isTv
+          ? const ListTileThemeData(
+              minVerticalPadding: 14,
+              horizontalTitleGap: 18,
+              contentPadding: EdgeInsets.symmetric(horizontal: 20),
+            )
+          : null,
+      visualDensity: PlatformUtils.isTv
+          ? const VisualDensity(horizontal: 1, vertical: 1)
+          : null,
       appBarTheme: AppBarTheme(
         elevation: 0,
         titleSpacing: 0,

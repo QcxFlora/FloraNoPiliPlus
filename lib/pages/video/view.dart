@@ -19,6 +19,7 @@ import 'package:PiliPlus/common/widgets/sliver/video_header.dart';
 import 'package:PiliPlus/common/widgets/svg/play_icon.dart';
 import 'package:PiliPlus/models/common/episode_panel_type.dart';
 import 'package:PiliPlus/models/common/pgc_episode_type.dart';
+import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/result.dart';
 import 'package:PiliPlus/models_new/video/video_tag/data.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
@@ -47,6 +48,7 @@ import 'package:PiliPlus/pages/video/view_point/view.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/pages/video/widgets/intro_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/player_focus.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_player_controls.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
@@ -91,6 +93,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   late final VideoDetailController videoDetailController;
   late final VideoReplyController _videoReplyController;
   PlPlayerController? plPlayerController;
+
+  /// 电视端大号覆盖控制层：播放器按键时由 PlayerFocus 回调驱动显隐
+  final GlobalKey<TvPlayerControlsState> tvControlsKey =
+      GlobalKey<TvPlayerControlsState>();
+
+  /// 电视端播放器焦点节点：进入页面后主动聚焦，遥控器方向键不会落到页面小控件上
+  final FocusNode tvPlayerFocusNode = FocusNode(debugLabel: 'tvPlayerFocus');
 
   // intro ctr
   late final CommonIntroController introController;
@@ -167,6 +176,15 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     videoSourceInit();
 
     addObserverMobile(this);
+
+    if (PlatformUtils.isTv) {
+      // 电视端：进页面后主动把焦点交给播放器，避免遥控器方向键落在页面里的小控件上
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && tvPlayerFocusNode.context != null) {
+          tvPlayerFocusNode.requestFocus();
+        }
+      });
+    }
   }
 
   // 获取视频资源，初始化播放器
@@ -336,6 +354,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     plPlayerController
       ?..removeStatusLister(playerListener)
       ..removePositionListener(positionListener);
+    tvPlayerFocusNode.dispose();
 
     Get.delete<HorizontalMemberPageController>(
       tag: videoDetailController.heroTag,
@@ -1246,9 +1265,67 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                     ),
               showEpisodes: showEpisodes,
               showViewPoints: showViewPoints,
+              // 电视端：大号覆盖控制层（遥控器按键呼出，按钮 >=56x56）
+              tvOverlay: PlatformUtils.isTv
+                  ? TvPlayerControls(
+                      key: tvControlsKey,
+                      controller: videoDetailController.plPlayerController,
+                      onExit: tvOnExit,
+                      onEpisodes: showEpisodes,
+                      onQuality: tvOnQuality,
+                    )
+                  : null,
             ),
     ),
   );
+
+  /// 电视端：遥控器任意有效按键 -> 呼出大号覆盖控制层（4 秒无操作自动隐藏）
+  void tvOnActivity() => tvControlsKey.currentState?.show();
+
+  /// 电视端：遥控器菜单键 -> 展开/收起大号覆盖控制层，并把焦点移入/移出
+  void tvOnMenu() => tvControlsKey.currentState?.toggleAndFocus();
+
+  /// 电视端：控制层「退出」-> 全屏时先退出全屏，否则返回上一页
+  void tvOnExit() {
+    final ctr = videoDetailController.plPlayerController;
+    if (ctr.isFullScreen.value) {
+      if (ctr.controlsLock.value) {
+        ctr.onLockControl(false);
+      }
+      ctr.triggerFullScreen(status: false);
+    } else {
+      Navigator.of(context).maybePop();
+    }
+  }
+
+  /// 电视端：控制层「清晰度」-> 在可用清晰度之间循环切换。
+  /// 原 BottomSheet 里的列表项在电视上无法用遥控器点击，所以改成一键切下一档。
+  void tvOnQuality() {
+    final ctr = videoDetailController;
+    final data = ctr.data;
+    final formats = data.supportFormats;
+    final available = data.dash?.video?.availableVideoQualities;
+    final currentQa = ctr.currentVideoQa.value;
+    if (formats == null || available == null || currentQa == null) {
+      SmartDialog.showToast('当前视频不支持切换清晰度');
+      return;
+    }
+    final candidates = formats
+        .where((e) => e.quality != null && available.contains(e.quality))
+        .toList();
+    if (candidates.length < 2) {
+      SmartDialog.showToast('当前视频只有一个可用清晰度');
+      return;
+    }
+    final idx = candidates.indexWhere((e) => e.quality == currentQa.code);
+    final next = candidates[(idx + 1) % candidates.length];
+    final newQa = VideoQuality.fromCode(next.quality!);
+    ctr
+      ..plPlayerController.cacheVideoQa = newQa.code
+      ..currentVideoQa.value = newQa
+      ..updatePlayer();
+    SmartDialog.showToast('画质已切换为 ${newQa.desc}');
+  }
 
   late ThemeData theme;
   ColorScheme get colorScheme => theme.colorScheme;
@@ -1285,6 +1362,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           return false;
         },
         onSkipSegment: videoDetailController.onSkipSegment,
+        // 电视端：播放器吃掉按键后呼出大号控制层；菜单键切换控制层并移交焦点
+        onActivity: PlatformUtils.isTv ? tvOnActivity : null,
+        onMenu: PlatformUtils.isTv ? tvOnMenu : null,
+        focusNode: PlatformUtils.isTv ? tvPlayerFocusNode : null,
         child: child,
       );
     }

@@ -24,6 +24,9 @@ class PlayerFocus extends StatelessWidget {
     this.canPlay,
     this.onSkipSegment,
     this.onRefresh,
+    this.onActivity,
+    this.onMenu,
+    this.focusNode,
   });
 
   final Widget child;
@@ -33,6 +36,15 @@ class PlayerFocus extends StatelessWidget {
   final ValueGetter<bool>? canPlay;
   final ValueGetter<bool>? onSkipSegment;
   final VoidCallback? onRefresh;
+
+  /// 电视端：任一按键被播放器消费后回调，用于呼出大号覆盖控制层（4 秒无操作自动隐藏）
+  final VoidCallback? onActivity;
+
+  /// 电视端：遥控器菜单键回调，用于呼出/隐藏大号覆盖控制层并把焦点移入/移出
+  final VoidCallback? onMenu;
+
+  /// 外部传入的焦点节点，便于视频页在进入页面时主动把焦点交给播放器
+  final FocusNode? focusNode;
 
   static bool _shouldHandle(LogicalKeyboardKey logicalKey) {
     return logicalKey == LogicalKeyboardKey.tab ||
@@ -44,17 +56,73 @@ class PlayerFocus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (node, event) {
-        final handled = _handleKey(context, event);
-        if (handled || _shouldHandle(event.logicalKey)) {
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
+    // 手机测试包的虚拟遥控器发的是 Intent（Actions），不是按键事件；
+    // 真实遥控器的方向键仍走下面的 onKeyEvent。两边都接，视频页才不会「什么键都失效」。
+    return Actions(
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            _togglePlayPause();
+            onActivity?.call();
+            return null;
+          },
+        ),
+        ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
+          onInvoke: (_) {
+            _togglePlayPause();
+            onActivity?.call();
+            return null;
+          },
+        ),
+        DirectionalFocusIntent: CallbackAction<DirectionalFocusIntent>(
+          onInvoke: (intent) {
+            _moveByIntent(intent.direction);
+            onActivity?.call();
+            return null;
+          },
+        ),
       },
-      child: child,
+      child: Focus(
+        focusNode: focusNode,
+        autofocus: true,
+        onKeyEvent: (node, event) {
+          final handled = _handleKey(context, event);
+          if (handled || _shouldHandle(event.logicalKey)) {
+            // 电视端：任何有效操作都呼出大号控制层（重置自动隐藏计时）
+            onActivity?.call();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: child,
+      ),
     );
+  }
+
+  /// OK 键：暂停/播放（和空格同一个动作）
+  void _togglePlayPause() {
+    if (plPlayerController.videoPlayerController == null) return;
+    if (canPlay != null && !canPlay!()) return;
+    plPlayerController.onDoubleTapCenter();
+  }
+
+  /// 虚拟遥控器方向键：左右快退/快进 10 秒，上下调音量
+  void _moveByIntent(TraversalDirection direction) {
+    if (plPlayerController.videoPlayerController == null) return;
+    switch (direction) {
+      case TraversalDirection.left:
+        if (!plPlayerController.isLive) {
+          plPlayerController.onBackward(const Duration(seconds: 10));
+        }
+      case TraversalDirection.right:
+        if (!plPlayerController.isLive) {
+          plPlayerController.onForward(const Duration(seconds: 10));
+        }
+      case TraversalDirection.up:
+        _setVolume(isIncrease: true);
+      case TraversalDirection.down:
+        _setVolume(isIncrease: false);
+    }
   }
 
   bool get isFullScreen => plPlayerController.isFullScreen.value;
@@ -100,6 +168,30 @@ class PlayerFocus extends StatelessWidget {
 
   bool _handleKey(BuildContext context, KeyEvent event) {
     final key = event.logicalKey;
+
+    // 电视端遥控器专用按键（在方向键/OK 之前处理）：
+    // 菜单键 -> 呼出/隐藏大号控制层；返回键 -> 全屏时退出全屏，否则返回上一页
+    if (event is KeyDownEvent) {
+      if (key == LogicalKeyboardKey.contextMenu) {
+        onMenu?.call();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.escape ||
+          key == LogicalKeyboardKey.goBack ||
+          key == LogicalKeyboardKey.browserBack) {
+        if (isFullScreen) {
+          if (plPlayerController.controlsLock.value) {
+            plPlayerController
+              ..controlsLock.value = false
+              ..showControls.value = false;
+          }
+          plPlayerController.triggerFullScreen(status: false);
+        } else {
+          Navigator.of(context).maybePop();
+        }
+        return true;
+      }
+    }
 
     final isKeyQ = key == LogicalKeyboardKey.keyQ;
     if (isKeyQ || key == LogicalKeyboardKey.keyR) {
@@ -255,7 +347,16 @@ class PlayerFocus extends StatelessWidget {
           return true;
 
         case LogicalKeyboardKey.enter:
+        case LogicalKeyboardKey.select:
+        case LogicalKeyboardKey.gameButtonA:
+        case LogicalKeyboardKey.mediaPlayPause:
           if (onSkipSegment?.call() ?? false) {
+            return true;
+          }
+          // 电视端 OK/Enter/select/播放键 一律当作播放暂停；
+          // 原逻辑的 Enter 会打开弹幕输入框，电视上没有软键盘反而什么都做不了
+          if (key != LogicalKeyboardKey.enter || PlatformUtils.isTv) {
+            _togglePlayPause();
             return true;
           }
           onSendDanmaku();

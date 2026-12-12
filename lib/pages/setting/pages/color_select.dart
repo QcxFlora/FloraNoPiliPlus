@@ -17,6 +17,7 @@ import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:collection/collection.dart';
 import 'package:flex_seed_scheme/flex_seed_scheme.dart';
 import 'package:get/get.dart';
@@ -59,7 +60,13 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
 
   @override
   Widget build(BuildContext context) {
-    final titleStyle = theme.textTheme.titleMedium!;
+    // 电视端：设置行标题字号 +2（电视离得远，字要够大）
+    final baseTitleStyle = theme.textTheme.titleMedium!;
+    final titleStyle = PlatformUtils.isTv
+        ? baseTitleStyle.copyWith(
+            fontSize: (baseTitleStyle.fontSize ?? 16) + 2,
+          )
+        : baseTitleStyle;
     final subTitleStyle = theme.textTheme.labelMedium!.copyWith(
       color: theme.colorScheme.outline,
     );
@@ -92,7 +99,10 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
                 Get.changeThemeMode(ThemeUtils.themeMode = result.toThemeMode);
               }
             },
-            leading: const Icon(Icons.flashlight_on_outlined),
+            leading: Icon(
+              Icons.flashlight_on_outlined,
+              size: PlatformUtils.isTv ? 28 : null,
+            ),
             title: Text('主题模式', style: titleStyle),
             subtitle: Obx(
               () => Text(
@@ -103,7 +113,10 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
           ),
           Obx(
             () => PopupListTile<FlexSchemeVariant>(
-              leading: const Icon(Icons.palette_outlined),
+              leading: Icon(
+                Icons.palette_outlined,
+                size: PlatformUtils.isTv ? 28 : null,
+              ),
               title: const Text('调色板风格'),
               value: () =>
                   (_dynamicSchemeVariant, _dynamicSchemeVariant.variantName),
@@ -123,7 +136,10 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
           // 动态取色是常开的：不读系统壁纸，而是用下面选的基色自己生成整套亮/暗配色。
           // 这里只做说明，不提供关闭入口（用户要求「动态取色必须开」）。
           ListTile(
-            leading: const Icon(Icons.auto_awesome_outlined),
+            leading: Icon(
+              Icons.auto_awesome_outlined,
+              size: PlatformUtils.isTv ? 28 : null,
+            ),
             title: Text('动态取色', style: titleStyle),
             subtitle: Text(
               '已开启：按基色自动生成整套亮/暗配色，不需要系统壁纸取色',
@@ -156,41 +172,107 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
           // 电视端只用几个预设基色：色板太大用遥控器走不过来，也不提供「自定义」取色。
           // 整套配色仍然由选中的基色自动生成（动态取色），只是颜色来源限定在这几个里。
           for (final i in kThemePresetIndexes)
-            Builder(
-              builder: (context) {
-                final color = colorThemeTypes[i].color;
-                final isCurr = currentColor == i;
-                return GestureDetector(
-                  behavior: .opaque,
-                  onTap: () {
-                    ctr.currentColor.value = i;
-                    GStorage.setting
-                        .put(SettingBoxKey.customColor, i)
-                        .whenComplete(Get.updateMyAppTheme);
-                  },
-                  child: Column(
-                    spacing: 3,
-                    children: [
-                      ColorPalette(
-                        colorScheme: color.asColorSchemeSeed(
-                          _dynamicSchemeVariant,
-                          theme.brightness,
-                        ),
-                        selected: isCurr,
-                      ),
-                      Text(
-                        colorThemeTypes[i].label,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isCurr ? null : theme.colorScheme.outline,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
+            _PresetColorButton(
+              color: colorThemeTypes[i].color,
+              variant: _dynamicSchemeVariant,
+              brightness: theme.brightness,
+              label: colorThemeTypes[i].label,
+              selected: currentColor == i,
+              onTap: () {
+                ctr.currentColor.value = i;
+                GStorage.setting
+                    .put(SettingBoxKey.customColor, i)
+                    .whenComplete(Get.updateMyAppTheme);
               },
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// 电视端预设色块：色块直径 ≥88、可被遥控器聚焦，聚焦时显示明显焦点环。
+/// ColorPalette 内部尺寸写死 50，这里用 FittedBox 放大，不改 ColorPalette 本身。
+class _PresetColorButton extends StatefulWidget {
+  const _PresetColorButton({
+    required this.color,
+    required this.variant,
+    required this.brightness,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Color color;
+  final FlexSchemeVariant variant;
+  final Brightness brightness;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_PresetColorButton> createState() => _PresetColorButtonState();
+}
+
+class _PresetColorButtonState extends State<_PresetColorButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isTv = PlatformUtils.isTv;
+    final size = isTv ? 88.0 : 50.0;
+    final primary = theme.colorScheme.primary;
+    return InkWell(
+      onTap: widget.onTap,
+      borderRadius: BorderRadius.circular(16),
+      onFocusChange: (value) {
+        if (mounted && _focused != value) {
+          setState(() => _focused = value);
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          // 焦点环：电视端加粗到 3，并铺一层主题色底，遥控器焦点一眼可见
+          border: Border.all(
+            color: _focused ? primary : Colors.transparent,
+            width: isTv ? 3 : 2,
+          ),
+          color: _focused
+              ? primary.withValues(alpha: 0.12)
+              : Colors.transparent,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: isTv ? 6 : 3,
+          children: [
+            SizedBox.square(
+              dimension: size,
+              child: FittedBox(
+                fit: BoxFit.contain,
+                child: ColorPalette(
+                  colorScheme: widget.color.asColorSchemeSeed(
+                    widget.variant,
+                    widget.brightness,
+                  ),
+                  selected: widget.selected,
+                ),
+              ),
+            ),
+            Text(
+              widget.label,
+              style: TextStyle(
+                fontSize: isTv ? 14 : 12,
+                fontWeight: widget.selected || _focused
+                    ? FontWeight.w600
+                    : FontWeight.w400,
+                color: widget.selected ? primary : theme.colorScheme.outline,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

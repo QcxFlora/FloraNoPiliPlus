@@ -50,7 +50,7 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart' hide StatefulBuilder;
 import 'package:path/path.dart' as path;
 
-List<SettingsModel> get styleSettings => [
+List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
   if (PlatformUtils.isDesktop) ...[
     const SwitchModel(
       title: '显示窗口标题栏',
@@ -440,7 +440,64 @@ List<SettingsModel> get styleSettings => [
       title: '屏幕帧率',
       leading: const Icon(Icons.autofps_select_outlined),
     ),
-];
+]);
+
+/// 电视端设置行放大：电视离得远、字要够大，遥控器焦点也要更好落。
+///
+/// 行高：ListTile 高度 = max(主题默认高度, 标题行盒 + 2 * minVerticalPadding)，
+/// 电视端 theme 的 minVerticalPadding 为 14，标题行盒取 18 * 2 = 36，
+/// 即 36 + 14 * 2 = 64，满足电视端行高 ≥64。
+const _tvTitleStyle = TextStyle(fontSize: 18, height: 2);
+
+/// leading 图标放大到 28：ListTile 内部会用 IconTheme 覆盖图标尺寸，
+/// 所以用 FittedBox 把原图标缩放到 28，不侵入图标组件本身。
+Widget? _tvLeading(Widget? leading) {
+  if (leading == null) {
+    return null;
+  }
+  return SizedBox.square(
+    dimension: 28,
+    child: FittedBox(fit: BoxFit.contain, child: leading),
+  );
+}
+
+/// 电视端统一放大设置行；非电视端原样返回，不影响手机/平板
+List<SettingsModel> _tvRows(List<SettingsModel> items) {
+  if (!PlatformUtils.isTv) {
+    return items;
+  }
+  return [
+    for (final item in items)
+      if (item is NormalModel)
+        NormalModel(
+          title: item.title,
+          getTitle: item.getTitle,
+          getSubtitle: item.getSubtitle,
+          getTrailing: item.getTrailing,
+          onTap: item.onTap,
+          subtitle: item.subtitle,
+          leading: _tvLeading(item.leading),
+          contentPadding: item.contentPadding,
+          titleStyle: item.titleStyle ?? _tvTitleStyle,
+        )
+      else if (item is SwitchModel && item.title != null)
+        SwitchModel(
+          title: item.title!,
+          setKey: item.setKey,
+          defaultVal: item.defaultVal,
+          onChanged: item.onChanged,
+          needReboot: item.needReboot,
+          onTap: item.onTap,
+          subtitle: item.subtitle,
+          leading: _tvLeading(item.leading),
+          contentPadding: item.contentPadding,
+          titleStyle: item.titleStyle ?? _tvTitleStyle,
+        )
+      // PopupModel 的列表项不读取 titleStyle、也无法单独放大 leading，保持原样
+      else
+        item,
+  ];
+}
 
 void _showQualityDialog({
   required BuildContext context,

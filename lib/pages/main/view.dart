@@ -39,6 +39,9 @@ class _MainAppState extends PopScopeState<MainApp>
   @override
   bool get initCanPop => false;
 
+  /// 电视端：左侧导航项、图标、字号整体放大（电视离得远，遥控器焦点也要够大）
+  bool get _isTv => PlatformUtils.isTv;
+
   @override
   void initState() {
     super.initState();
@@ -253,14 +256,44 @@ class _MainAppState extends PopScopeState<MainApp>
                       (_mainController.hideSideBarLabel ? 80 : 130) +
                       _padding.left,
                 ),
-                child: NavigationDrawer(
+                child: NavigationDrawerTheme(
+                  // 电视端：导航项行高 64、图标 30、字号 +2，
+                  // 选中态用主题粉铺底 + 加粗，遥控器焦点和选中状态都更明显
+                  data: _isTv
+                      ? NavigationDrawerThemeData(
+                          tileHeight: 64,
+                          indicatorColor: _colorScheme.primary.withValues(
+                            alpha: 0.16,
+                          ),
+                          labelTextStyle: WidgetStateProperty.resolveWith(
+                            (states) => TextStyle(
+                              fontSize: 14,
+                              fontWeight: states.contains(WidgetState.selected)
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: states.contains(WidgetState.selected)
+                                  ? _colorScheme.primary
+                                  : null,
+                            ),
+                          ),
+                          iconTheme: const WidgetStatePropertyAll(
+                            IconThemeData(size: 30),
+                          ),
+                        )
+                      : (Theme.of(context).navigationDrawerTheme ??
+                            const NavigationDrawerThemeData()),
+                  child: NavigationDrawer(
                   /// apply `lib/scripts/navigation_drawer.patch`
                   flex: 5,
                   backgroundColor: Colors.transparent,
                   onDestinationSelected: _mainController.setIndex,
                   selectedIndex: _mainController.selectedIndex.value,
                   header: Expanded(flex: 4, child: userAndSearchVertical()),
-                  tilePadding: const .symmetric(vertical: 5, horizontal: 12),
+                  // 电视端上下留白加大，配合行高让左侧导航每项 ≥64
+                  tilePadding: EdgeInsets.symmetric(
+                    vertical: _isTv ? 8 : 5,
+                    horizontal: 12,
+                  ),
                   indicatorShape: _mainController.hideSideBarLabel
                       ? const RoundedRectangleBorder(
                           borderRadius: .all(.circular(12)),
@@ -285,6 +318,7 @@ class _MainAppState extends PopScopeState<MainApp>
                         ),
                       )
                       .toList(),
+                  ),
                 ),
               ),
             ),
@@ -292,22 +326,46 @@ class _MainAppState extends PopScopeState<MainApp>
         );
       }
       return Obx(
-        () => NavigationRail(
-          groupAlignment: 0.5,
-          labelType: _mainController.hideSideBarLabel ? .none : .selected,
-          leading: userAndSearchVertical(),
-          backgroundColor: Colors.transparent,
-          onDestinationSelected: _mainController.setIndex,
-          selectedIndex: _mainController.selectedIndex.value,
-          destinations: _mainController.navigationBars
-              .map(
-                (e) => NavigationRailDestination(
-                  label: Text(e.label),
-                  icon: _buildIcon(type: e),
-                  selectedIcon: _buildIcon(type: e, selected: true),
-                ),
-              )
-              .toList(),
+        () => NavigationRailTheme(
+          // 电视端：图标 30、字号 +2、选中指示器与文字用主题粉，远处也能看清
+          data: _isTv
+              ? NavigationRailThemeData(
+                  minWidth: 96,
+                  indicatorColor: _colorScheme.primary.withValues(alpha: 0.16),
+                  selectedIconTheme: IconThemeData(
+                    size: 30,
+                    color: _colorScheme.primary,
+                  ),
+                  unselectedIconTheme: const IconThemeData(size: 30),
+                  selectedLabelTextStyle: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: _colorScheme.primary,
+                  ),
+                  unselectedLabelTextStyle: const TextStyle(fontSize: 14),
+                )
+              : (Theme.of(context).navigationRailTheme ??
+                    const NavigationRailThemeData()),
+          child: NavigationRail(
+            groupAlignment: 0.5,
+            // 电视端始终显示文字标签（未选中项也显示），减少遥控器误操作
+            labelType: _isTv
+                ? NavigationRailLabelType.all
+                : (_mainController.hideSideBarLabel ? .none : .selected),
+            leading: userAndSearchVertical(),
+            backgroundColor: Colors.transparent,
+            onDestinationSelected: _mainController.setIndex,
+            selectedIndex: _mainController.selectedIndex.value,
+            destinations: _mainController.navigationBars
+                .map(
+                  (e) => NavigationRailDestination(
+                    label: Text(e.label),
+                    icon: _buildIcon(type: e),
+                    selectedIcon: _buildIcon(type: e, selected: true),
+                  ),
+                )
+                .toList(),
+          ),
         ),
       );
     }

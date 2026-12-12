@@ -153,7 +153,12 @@ Future<void> _boot() async {
     if (PlatformUtils.isMobile) {
       if (Platform.isAndroid) MaxScreenSize.init();
       await Future.wait([
-        if (Pref.horizontalScreen) ?fullMode() else ?portraitUpMode(),
+        if (PlatformUtils.isTv)
+          ?tvLandscapeMode()
+        else if (Pref.horizontalScreen)
+          ?fullMode()
+        else
+          ?portraitUpMode(),
         setupServiceLocator(),
         if (Platform.isIOS) IOSPipHelper.init(),
       ]);
