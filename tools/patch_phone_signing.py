@@ -8,6 +8,10 @@
 这里把仓库里那把固定的 release 密钥（android/app/flora-release.jks）复制进生成的
 工程，并改 build.gradle.kts 让 release 用它签名。电视端工程本来就读
 `android/key.properties`，两边因此共用同一把签名。
+
+顺带注入 Maven 镜像：Maven Central 对 CI 出口 IP 限流很凶，
+实测连续三次把构建打挂在 `kotlin-gradle-plugins-bom` 上（HTTP 429）。
+Gradle 还会缓存这个失败，重试都在 6 秒内秒挂，所以必须换源而不是重试。
 """
 from __future__ import annotations
 
@@ -39,6 +43,37 @@ SNIPPET = """
         }
     }
 """
+
+
+MIRROR_BLOCK = """        // Maven Central 对 CI 出口 IP 限流（实测连续 429），
+        // 阿里云镜像优先，失败再回落到官方仓库。
+        maven { url = uri("https://maven.aliyun.com/repository/public") }
+        maven { url = uri("https://maven.aliyun.com/repository/google") }
+        maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
+"""
+
+
+def inject_maven_mirror(path: pathlib.Path) -> bool:
+    """往 flutter create 生成的工程里插阿里云镜像。已插过就跳过。"""
+    if not path.exists():
+        return False
+    text = path.read_text(encoding="utf-8")
+    if "aliyun" in text:
+        return True
+    for original in (
+        "    repositories {\n        google()\n        mavenCentral()\n    }",
+        "    repositories {\n        google()\n        mavenCentral()\n        gradlePluginPortal()\n    }",
+    ):
+        if original in text:
+            parts = original.split("\n", 1)
+            text = text.replace(
+                original,
+                parts[0] + "\n" + MIRROR_BLOCK + parts[1],
+                1,
+            )
+            path.write_text(text, encoding="utf-8")
+            return True
+    return False
 
 
 def main() -> int:
@@ -75,6 +110,10 @@ def main() -> int:
         if "import java.util.Properties" not in text:
             text = "import java.util.Properties\n\n" + text
         gradle.write_text(text, encoding="utf-8")
+
+    # Maven 镜像：settings.gradle.kts（插件解析）与 build.gradle.kts（依赖解析）都要
+    for rel in ("android/settings.gradle.kts", "android/build.gradle.kts"):
+        print(f"maven mirror in {rel}:", inject_maven_mirror(PHONE / rel))
 
     ok = "floraRelease" in gradle.read_text(encoding="utf-8")
     print("phone signing patched:", ok)
