@@ -99,10 +99,11 @@ class PlayerFocus extends StatelessWidget {
             // 这一下不要再呼出大号控制层，否则刚移进右栏的焦点会被控制层抢走。
             final bool isNavigateRight = onNavigateRight != null &&
                 event.logicalKey == LogicalKeyboardKey.arrowRight;
-            if (!isNavigateRight && !_navigatingOutToRight) {
+            // isNavigateRight 已经覆盖了「这一下是向右进右栏」，不需要额外的
+            // 实例状态位——那样会污染 StatelessWidget 的不可变性（const 构造会报错）。
+            if (!isNavigateRight) {
               onActivity?.call();
             }
-            _navigatingOutToRight = false;
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
@@ -137,9 +138,6 @@ class PlayerFocus extends StatelessWidget {
         _setVolume(isIncrease: false);
     }
   }
-
-  /// 电视端：本次按键是「短按 → 焦点移到右栏」，此时不要呼出控制层
-  bool _navigatingOutToRight = false;
 
   bool get isFullScreen => plPlayerController.isFullScreen.value;
   bool get hasPlayer => plPlayerController.videoPlayerController != null;
@@ -282,7 +280,6 @@ class PlayerFocus extends StatelessWidget {
               plPlayerController.setLongPressStatus(false);
             } else if (onNavigateRight != null) {
               // 电视端两栏布局：短按 → 焦点移到右栏（长按仍是倍速）
-              _navigatingOutToRight = true;
               onNavigateRight!();
             } else {
               plPlayerController.onForward(
