@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/video_progress_indicator.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/horizontal_video_model.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
@@ -38,7 +39,7 @@ class VideoCardH extends StatelessWidget {
     final theme = Theme.of(context);
     // 电视端：封面按 16:9 展示，并隐藏遮挡遥控器焦点遍历的悬浮小按钮
     final bool isTv = PlatformUtils.isTv;
-    return Material(
+    final Widget card = Material(
       type: .transparency,
       child: Stack(
         clipBehavior: .none,
@@ -213,10 +214,20 @@ class VideoCardH extends StatelessWidget {
         ],
       ),
     );
+    // 遥控器：短按 OK 进视频页，长按 OK 直接开始播放
+    return TvPressWrapper(
+      onShortPress: onTap ?? () => pushVideoH(videoItem),
+      onLongPress: () => pushVideoH(videoItem, autoPlay: true),
+      child: card,
+    );
   }
 }
 
-Future<void> pushVideoH(HorizontalVideoModel videoItem) async {
+/// [autoPlay] 为 true 时直接进全屏播放（长按 OK）
+Future<void> pushVideoH(
+  HorizontalVideoModel videoItem, {
+  bool autoPlay = false,
+}) async {
   if (videoItem.isPugv ?? false) {
     PageUtils.viewPugv(seasonId: videoItem.seasonId);
     return;
@@ -253,6 +264,7 @@ Future<void> pushVideoH(HorizontalVideoModel videoItem) async {
       cover: videoItem.cover,
       title: videoItem.title,
       dimension: dimension,
+      extraArguments: autoPlay ? const {'autoFullScreen': true} : null,
     );
   }
 }

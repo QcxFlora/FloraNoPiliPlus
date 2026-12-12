@@ -3,6 +3,7 @@ import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/home/rcmd/result.dart';
 import 'package:PiliPlus/models/model_rec_video_item.dart';
@@ -29,7 +30,8 @@ class VideoCardV extends StatelessWidget {
     this.onRemove,
   });
 
-  Future<void> onPushDetail() async {
+  /// [autoPlay] 为 true 时直接进全屏播放（长按 OK），否则进视频详情页（短按 OK）
+  Future<void> onPushDetail({bool autoPlay = false}) async {
     switch (videoItem.goto) {
       case 'bangumi':
         PageUtils.viewPgc(epId: videoItem.param!);
@@ -60,6 +62,7 @@ class VideoCardV extends StatelessWidget {
             title: videoItem.title,
             isVertical: isVertical,
             dimension: dimension,
+            extraArguments: autoPlay ? const {'autoFullScreen': true} : null,
           );
         }
         break;
@@ -87,7 +90,7 @@ class VideoCardV extends StatelessWidget {
     );
     // 电视端专用排版与焦点策略：大屏放大封面/字号，并隐藏遮挡遥控器焦点的小按钮
     final bool isTv = PlatformUtils.isTv;
-    return Stack(
+    final Widget card = Stack(
       clipBehavior: Clip.none,
       children: [
         Card(
@@ -256,6 +259,13 @@ class VideoCardV extends StatelessWidget {
           const SizedBox(width: 2),
         ],
       ],
+    );
+    // 遥控器：短按 OK 进视频页，长按 OK 直接开始播放。
+    // 触摸端（手机）仍然走 InkWell 原来的 onTap / onLongPress。
+    return TvPressWrapper(
+      onShortPress: onPushDetail,
+      onLongPress: () => onPushDetail(autoPlay: true),
+      child: card,
     );
   }
 }
