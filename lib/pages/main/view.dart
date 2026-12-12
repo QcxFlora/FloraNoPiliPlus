@@ -291,7 +291,7 @@ class _MainAppState extends PopScopeState<MainApp>
                   header: Expanded(flex: 4, child: userAndSearchVertical()),
                   // 电视端上下留白加大，配合行高让左侧导航每项 ≥64
                   tilePadding: EdgeInsets.symmetric(
-                    vertical: _isTv ? 8 : 5,
+                    vertical: _isTv ? 6 : 5,
                     horizontal: 12,
                   ),
                   indicatorShape: _mainController.hideSideBarLabel

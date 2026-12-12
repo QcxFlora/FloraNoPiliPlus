@@ -191,16 +191,11 @@ abstract final class Pref {
     return v.clamp(3, 8);
   }
 
-  // 电视端卡片默认更大：1080p 上 240 会排成七八列，字小到看不清
-  static double get smallCardWidth => _setting.get(
-    SettingBoxKey.smallCardWidth,
-    defaultValue: PlatformUtils.isTv ? 340.0 : 240.0,
-  );
+  static double get smallCardWidth =>
+      _setting.get(SettingBoxKey.smallCardWidth, defaultValue: 240.0);
 
-  static double get recommendCardWidth => _setting.get(
-    SettingBoxKey.recommendCardWidth,
-    defaultValue: PlatformUtils.isTv ? 340.0 : 240.0,
-  );
+  static double get recommendCardWidth =>
+      _setting.get(SettingBoxKey.recommendCardWidth, defaultValue: 240.0);
 
   static UpPanelPosition get upPanelPosition =>
       UpPanelPosition.values[_setting.get(
@@ -711,9 +706,8 @@ abstract final class Pref {
   static double get defaultTextScale =>
       _setting.get(SettingBoxKey.defaultTextScale, defaultValue: 1.0);
 
-  // 电视端整体放大一档（uiScale 越小画面越大），用户仍可在设置里改
   static double get uiScale =>
-      _setting.get(SettingBoxKey.uiScale, defaultValue: PlatformUtils.isTv ? 1.15 : 1.0);
+      _setting.get(SettingBoxKey.uiScale, defaultValue: 1.0);
 
   static bool get dynamicsWaterfallFlow => _setting.get(
     SettingBoxKey.dynamicsWaterfallFlow,

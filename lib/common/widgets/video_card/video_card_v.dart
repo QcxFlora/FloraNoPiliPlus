@@ -86,6 +86,8 @@ class VideoCardV extends StatelessWidget {
       cover: videoItem.cover,
       bvid: videoItem.bvid,
     );
+    // 电视端专用排版与焦点策略：大屏放大封面/字号，并隐藏遮挡遥控器焦点的小按钮
+    final bool isTv = PlatformUtils.isTv;
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -99,7 +101,11 @@ class VideoCardV extends StatelessWidget {
               crossAxisAlignment: .start,
               children: [
                 AspectRatio(
-                  aspectRatio: Style.aspectRatio,
+                  // 电视端封面改用 16:9（B 站封面源比例），网格 childAspectRatio 已同步，
+                  // 340 宽下封面约 191 高，既不变形也不额外裁切
+                  aspectRatio: isTv
+                      ? Style.aspectRatio16x9
+                      : Style.aspectRatio,
                   child: LayoutBuilder(
                     builder: (context, boxConstraints) {
                       double maxWidth = boxConstraints.maxWidth;
@@ -119,6 +125,14 @@ class VideoCardV extends StatelessWidget {
                               right: 7,
                               size: .small,
                               type: .gray,
+                              // 电视端时长角标加大，远距离可读
+                              fontSize: isTv ? 12 : 11,
+                              padding: isTv
+                                  ? const EdgeInsets.symmetric(
+                                      vertical: 3,
+                                      horizontal: 5,
+                                    )
+                                  : null,
                               text: DurationUtils.formatDuration(
                                 videoItem.duration,
                               ),
@@ -133,7 +147,9 @@ class VideoCardV extends StatelessWidget {
             ),
           ),
         ),
-        if (videoItem.goto == 'av')
+        // 电视端不渲染右下角悬浮「更多」小按钮（29x29）：遥控器方向键不再
+        // 逐个遍历到小按钮，焦点只停在整张卡片上；移动/桌面端保持原行为
+        if (!isTv && videoItem.goto == 'av')
           Positioned(
             right: -5,
             bottom: -2,
@@ -151,6 +167,10 @@ class VideoCardV extends StatelessWidget {
 
   Widget content(BuildContext context) {
     final theme = Theme.of(context);
+    // 电视端：标题 +4、UP 主名 +2、行距加大；仍限 2 行 + ellipsis，340 宽下不溢出
+    final bool isTv = PlatformUtils.isTv;
+    final double ownerFontSize =
+        (theme.textTheme.labelMedium?.fontSize ?? 12) + (isTv ? 1 : 0);
     return Expanded(
       child: Padding(
         padding: const .fromLTRB(6, 5, 6, 5),
@@ -162,7 +182,10 @@ class VideoCardV extends StatelessWidget {
                 videoItem.title,
                 maxLines: 2,
                 overflow: .ellipsis,
-                style: const TextStyle(height: 1.38),
+                style: TextStyle(
+                  fontSize: isTv ? 15 : null,
+                  height: isTv ? 1.4 : 1.38,
+                ),
               ),
             ),
             videoStat(theme),
@@ -175,7 +198,7 @@ class VideoCardV extends StatelessWidget {
                     isStack: false,
                     size: .small,
                     type: .line_primary,
-                    fontSize: 9,
+                    fontSize: isTv ? 10 : 9,
                   ),
                 if (videoItem.rcmdReason != null)
                   PBadge(
@@ -185,12 +208,12 @@ class VideoCardV extends StatelessWidget {
                     type: .secondary,
                   ),
                 if (videoItem.goto == 'picture')
-                  const PBadge(
+                  PBadge(
                     text: '动态',
                     isStack: false,
                     size: .small,
                     type: .line_primary,
-                    fontSize: 9,
+                    fontSize: isTv ? 10 : 9,
                   ),
                 if (videoItem.isFollowed)
                   const PBadge(
@@ -207,13 +230,15 @@ class VideoCardV extends StatelessWidget {
                     overflow: .ellipsis,
                     semanticsLabel: 'UP：${videoItem.owner.name}',
                     style: TextStyle(
-                      height: 1.5,
-                      fontSize: theme.textTheme.labelMedium!.fontSize,
+                      height: isTv ? 1.52 : 1.5,
+                      fontSize: ownerFontSize,
                       color: theme.colorScheme.outline,
                     ),
                   ),
                 ),
-                if (videoItem.goto == 'av') const SizedBox(width: 10),
+                // 电视端已不渲染悬浮菜单按钮，无需再为其预留右侧空间
+                if (!isTv && videoItem.goto == 'av')
+                  const SizedBox(width: 10),
               ],
             ),
           ],
@@ -231,12 +256,15 @@ class VideoCardV extends StatelessWidget {
         StatWidget(
           type: .play,
           value: videoItem.stat.view,
+          // 电视端加大播放/弹幕图标，配合放大后的标题
+          iconSize: 13,
         ),
         if (videoItem.goto != 'picture') ...[
           const SizedBox(width: 4),
           StatWidget(
             type: .danmaku,
             value: videoItem.stat.danmu,
+            iconSize: 13,
           ),
         ],
         if (videoItem is RcmdVideoItemModel) ...[

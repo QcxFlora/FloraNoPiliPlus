@@ -86,7 +86,7 @@ class _RcmdPageState extends State<RcmdPage>
       final cellW =
           (contentW - Style.cardSpace * (columns - 1)) / columns;
       final coverH = cellW * 9 / 16;
-      final textH = MediaQuery.textScalerOf(context).scale(86);
+      final textH = MediaQuery.textScalerOf(context).scale(78);
       return SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
         mainAxisSpacing: Style.cardSpace,

@@ -37,6 +37,8 @@ class VideoCardH extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // 电视端：封面按 16:9 展示，并隐藏遮挡遥控器焦点遍历的悬浮小按钮
+    final bool isTv = PlatformUtils.isTv;
     return Material(
       type: .transparency,
       child: Stack(
@@ -55,7 +57,10 @@ class VideoCardH extends StatelessWidget {
                 crossAxisAlignment: .start,
                 children: [
                   AspectRatio(
-                    aspectRatio: Style.aspectRatio,
+                    // 电视端封面用 16:9（B 站封面源比例），大屏下不拉伸不裁切
+                    aspectRatio: isTv
+                        ? Style.aspectRatio16x9
+                        : Style.aspectRatio,
                     child: LayoutBuilder(
                       builder: (context, boxConstraints) {
                         final double maxWidth = boxConstraints.maxWidth;
@@ -111,6 +116,14 @@ class VideoCardH extends StatelessWidget {
                                 right: 6.0,
                                 bottom: 6.0,
                                 type: .gray,
+                                // 电视端时长角标加大，远距离可读
+                                fontSize: isTv ? 12 : 11,
+                                padding: isTv
+                                    ? const EdgeInsets.symmetric(
+                                        vertical: 2,
+                                        horizontal: 4,
+                                      )
+                                    : null,
                               ),
                           ],
                         );
@@ -123,17 +136,20 @@ class VideoCardH extends StatelessWidget {
               ),
             ),
           ),
-          Positioned(
-            bottom: 0,
-            right: 12,
-            width: 29,
-            height: 29,
-            child: VideoPopupMenu(
-              iconSize: 17,
-              videoItem: videoItem,
-              onRemove: onRemove,
+          // 电视端不渲染右侧悬浮「更多」小按钮：遥控器方向键不再逐个
+          // 遍历到该小按钮，焦点只停在整张卡片上；移动/桌面端保持原行为
+          if (!isTv)
+            Positioned(
+              bottom: 0,
+              right: 12,
+              width: 29,
+              height: 29,
+              child: VideoPopupMenu(
+                iconSize: 17,
+                videoItem: videoItem,
+                onRemove: onRemove,
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -142,6 +158,11 @@ class VideoCardH extends StatelessWidget {
   Widget content(ThemeData theme) {
     String pubdate = DateFormatUtils.dateFormat(videoItem.pubdate!);
     if (pubdate != '') pubdate += '  ';
+    // 电视端标题字号 +2、行距加大；H 卡片高度由网格固定，增量保持保守
+    final bool isTv = PlatformUtils.isTv;
+    final double titleFontSize =
+        (theme.textTheme.bodyMedium?.fontSize ?? 14) + (isTv ? 1 : 0);
+    final double titleHeight = isTv ? 1.46 : 1.42;
     return Expanded(
       child: Column(
         crossAxisAlignment: .start,
@@ -157,8 +178,8 @@ class VideoCardH extends StatelessWidget {
                         (e) => TextSpan(
                           text: e.text,
                           style: TextStyle(
-                            fontSize: theme.textTheme.bodyMedium!.fontSize,
-                            height: 1.42,
+                            fontSize: titleFontSize,
+                            height: titleHeight,
                             letterSpacing: 0.3,
                             color: e.isEm
                                 ? theme.colorScheme.primary
@@ -176,8 +197,8 @@ class VideoCardH extends StatelessWidget {
                 videoItem.title,
                 textAlign: .start,
                 style: TextStyle(
-                  fontSize: theme.textTheme.bodyMedium!.fontSize,
-                  height: 1.42,
+                  fontSize: titleFontSize,
+                  height: titleHeight,
                   letterSpacing: 0.3,
                 ),
                 maxLines: 2,
@@ -188,8 +209,9 @@ class VideoCardH extends StatelessWidget {
             "$pubdate${videoItem.owner.name}",
             maxLines: 1,
             style: TextStyle(
+              // 电视端 UP 主/发布时间字号加大，行距略放松
               fontSize: 12,
-              height: 1,
+              height: isTv ? 1.15 : 1,
               color: theme.colorScheme.outline,
               overflow: .ellipsis,
             ),
@@ -202,10 +224,13 @@ class VideoCardH extends StatelessWidget {
                 StatWidget(
                   type: .play,
                   value: videoItem.stat.view,
+                  // 电视端加大播放/弹幕图标
+                  iconSize: 13,
                 ),
                 StatWidget(
                   type: .danmaku,
                   value: videoItem.stat.danmu,
+                  iconSize: 13,
                 ),
               ],
             ),

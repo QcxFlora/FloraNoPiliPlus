@@ -69,13 +69,6 @@ abstract final class ThemeUtils {
           : null,
       highlightColor: PlatformUtils.isTv ? Colors.transparent : null,
       splashFactory: PlatformUtils.isTv ? NoSplash.splashFactory : null,
-      // 电视端整体放大一档：图标大一点、列表行高一点、开关/按钮的点击区域大一点
-      iconTheme: PlatformUtils.isTv
-          ? IconThemeData(size: 26, color: colorScheme.onSurface)
-          : null,
-      visualDensity: PlatformUtils.isTv
-          ? const VisualDensity(horizontal: 1, vertical: 1)
-          : null,
       appBarTheme: AppBarTheme(
         elevation: 0,
         titleSpacing: 0,
@@ -167,15 +160,7 @@ abstract final class ThemeUtils {
         shape: Border(),
         collapsedShape: Border(),
       ),
-      // 电视端行高/间距加大（与 controlAffinity 合并在这里，避免重复声明被覆盖）
-      listTileTheme: ListTileThemeData(
-        controlAffinity: .leading,
-        minVerticalPadding: PlatformUtils.isTv ? 14 : null,
-        horizontalTitleGap: PlatformUtils.isTv ? 18 : null,
-        contentPadding: PlatformUtils.isTv
-            ? const EdgeInsets.symmetric(horizontal: 20)
-            : null,
-      ),
+      listTileTheme: const ListTileThemeData(controlAffinity: .leading),
       filledButtonTheme: const FilledButtonThemeData(
         style: ButtonStyle(
           shadowColor: WidgetStatePropertyAll(Colors.transparent),

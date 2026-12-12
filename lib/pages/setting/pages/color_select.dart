@@ -60,13 +60,7 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
 
   @override
   Widget build(BuildContext context) {
-    // 电视端：设置行标题字号 +2（电视离得远，字要够大）
-    final baseTitleStyle = theme.textTheme.titleMedium!;
-    final titleStyle = PlatformUtils.isTv
-        ? baseTitleStyle.copyWith(
-            fontSize: (baseTitleStyle.fontSize ?? 16) + 2,
-          )
-        : baseTitleStyle;
+    final titleStyle = theme.textTheme.titleMedium!;
     final subTitleStyle = theme.textTheme.labelMedium!.copyWith(
       color: theme.colorScheme.outline,
     );
@@ -101,7 +95,7 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
             },
             leading: Icon(
               Icons.flashlight_on_outlined,
-              size: PlatformUtils.isTv ? 28 : null,
+              size: 24,
             ),
             title: Text('主题模式', style: titleStyle),
             subtitle: Obx(
@@ -115,7 +109,7 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
             () => PopupListTile<FlexSchemeVariant>(
               leading: Icon(
                 Icons.palette_outlined,
-                size: PlatformUtils.isTv ? 28 : null,
+                size: 24,
               ),
               title: const Text('调色板风格'),
               value: () =>
@@ -138,7 +132,7 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
           ListTile(
             leading: Icon(
               Icons.auto_awesome_outlined,
-              size: PlatformUtils.isTv ? 28 : null,
+              size: 24,
             ),
             title: Text('动态取色', style: titleStyle),
             subtitle: Text(
@@ -221,7 +215,7 @@ class _PresetColorButtonState extends State<_PresetColorButton> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isTv = PlatformUtils.isTv;
-    final size = isTv ? 88.0 : 50.0;
+    final size = isTv ? 64.0 : 50.0;
     final primary = theme.colorScheme.primary;
     return InkWell(
       onTap: widget.onTap,
@@ -264,7 +258,7 @@ class _PresetColorButtonState extends State<_PresetColorButton> {
             Text(
               widget.label,
               style: TextStyle(
-                fontSize: isTv ? 14 : 12,
+                fontSize: isTv ? 13 : 12,
                 fontWeight: widget.selected || _focused
                     ? FontWeight.w600
                     : FontWeight.w400,
