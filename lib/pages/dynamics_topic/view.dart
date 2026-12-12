@@ -27,6 +27,7 @@ import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/utils/waterfall.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -313,13 +314,14 @@ class _DynTopicPageState extends State<DynTopicPage>
           ),
         ),
         actions: [
-          IconButton(
-            onPressed: () => ShareUtils.shareText(
-              '${_controller.topicName} https://m.bilibili.com/topic-detail?topic_id=${_controller.topicId}',
+          // 电视端不提供分享
+          if (!PlatformUtils.isTv)
+            IconButton(
+              onPressed: () => ShareUtils.shareText(
+                '${_controller.topicName} https://m.bilibili.com/topic-detail?topic_id=${_controller.topicId}',
+              ),
+              icon: const Icon(MdiIcons.share),
             ),
-            // https://www.bilibili.com/v/topic/detail?topic_id=${_controller.topicId}
-            icon: const Icon(MdiIcons.share),
-          ),
           PopupMenuButton(
             itemBuilder: (context) {
               return [

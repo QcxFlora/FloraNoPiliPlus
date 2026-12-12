@@ -4,7 +4,6 @@ import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/video_progress_indicator.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
-import 'package:PiliPlus/common/widgets/video_popup_menu.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/horizontal_video_model.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
@@ -129,20 +128,6 @@ class VideoCardH extends StatelessWidget {
               ),
             ),
           ),
-          // 电视端不渲染右侧悬浮「更多」小按钮：遥控器方向键不再逐个
-          // 遍历到该小按钮，焦点只停在整张卡片上；移动/桌面端保持原行为
-          if (!isTv)
-            Positioned(
-              bottom: 0,
-              right: 12,
-              width: 29,
-              height: 29,
-              child: VideoPopupMenu(
-                iconSize: 17,
-                videoItem: videoItem,
-                onRemove: onRemove,
-              ),
-            ),
         ],
       ),
     );
@@ -151,10 +136,7 @@ class VideoCardH extends StatelessWidget {
   Widget content(ThemeData theme) {
     String pubdate = DateFormatUtils.dateFormat(videoItem.pubdate!);
     if (pubdate != '') pubdate += '  ';
-    // 电视端标题字号 +2、行距加大；H 卡片高度由网格固定，增量保持保守
-    final bool isTv = PlatformUtils.isTv;
-    final double titleFontSize =
-        theme.textTheme.bodyMedium?.fontSize ?? 14;
+    final double titleFontSize = theme.textTheme.bodyMedium?.fontSize ?? 14;
     final double titleHeight = 1.42;
     return Expanded(
       child: Column(

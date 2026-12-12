@@ -35,6 +35,7 @@ import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -371,17 +372,19 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
       PopupMenuButton(
         icon: const Icon(Icons.more_vert, size: 19),
         itemBuilder: (BuildContext context) => <PopupMenuEntry>[
-          PopupMenuItem(
-            onTap: () => ShareUtils.shareText(controller.url),
-            child: const Row(
-              spacing: 10,
-              mainAxisSize: .min,
-              children: [
-                Icon(Icons.share_outlined, size: 19),
-                Text('分享'),
-              ],
+          // 电视端不提供分享
+          if (!PlatformUtils.isTv)
+            PopupMenuItem(
+              onTap: () => ShareUtils.shareText(controller.url),
+              child: const Row(
+                spacing: 10,
+                mainAxisSize: .min,
+                children: [
+                  Icon(Icons.share_outlined, size: 19),
+                  Text('分享'),
+                ],
+              ),
             ),
-          ),
           PopupMenuItem(
             onTap: () => Utils.copyText(controller.url),
             child: const Row(
@@ -393,7 +396,9 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
               ],
             ),
           ),
-          if (controller.commentType == 12 &&
+          // 电视端不提供分享
+          if (!PlatformUtils.isTv &&
+              controller.commentType == 12 &&
               controller.stats.value != null &&
               controller.opusData?.modules.moduleBlocked == null)
             PopupMenuItem(

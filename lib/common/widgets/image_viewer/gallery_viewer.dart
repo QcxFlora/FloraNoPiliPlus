@@ -548,7 +548,7 @@ class _GalleryViewerState extends State<GalleryViewer>
         clipBehavior: Clip.hardEdge,
         contentPadding: const EdgeInsets.symmetric(vertical: 12),
         children: [
-          if (PlatformUtils.isMobile)
+          if (PlatformUtils.isMobile && !PlatformUtils.isTv)
             DialogOption(
               onPressed: () {
                 Get.back();

@@ -26,6 +26,12 @@ abstract final class ShareUtils {
   }
 
   static Future<void> shareText(String text) async {
+    // 电视端没有分享：遥控器无法选目标 App，系统分享面板也不好操作。
+    // UI 入口已全部隐藏，这里是兜底，防止漏网入口点进来炸。
+    if (PlatformUtils.isTv) {
+      SmartDialog.showToast('电视端不支持分享');
+      return;
+    }
     if (PlatformUtils.isDesktop) {
       Utils.copyText(text);
       return;

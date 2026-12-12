@@ -708,7 +708,8 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                   ],
                 ),
               ),
-              if (PlatformUtils.isMobile)
+              // 电视端不提供分享
+              if (PlatformUtils.isMobile && !PlatformUtils.isTv)
                 PopupMenuItem(
                   onTap: () => ShareUtils.shareText(liveUrl),
                   child: const Row(
@@ -731,7 +732,8 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                   ],
                 ),
               ),
-              if (liveController.roomInfoH5.value != null)
+              if (liveController.roomInfoH5.value != null &&
+                  !PlatformUtils.isTv)
                 PopupMenuItem(
                   onTap: () {
                     try {

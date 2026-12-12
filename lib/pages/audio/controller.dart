@@ -638,7 +638,8 @@ class AudioController extends GetxController
               PiliAndroidHelper.openUrl(audioUrl);
             },
           ),
-          if (PlatformUtils.isMobile)
+          // 电视端不提供分享
+          if (PlatformUtils.isMobile && !PlatformUtils.isTv)
             DialogOption(
               child: const Text('分享视频', style: TextStyle(fontSize: 14)),
               onPressed: () {
@@ -655,7 +656,7 @@ class AudioController extends GetxController
                 }
               },
             ),
-          if (isLogin)
+          if (isLogin && !PlatformUtils.isTv)
             DialogOption(
               child: const Text('分享至动态', style: TextStyle(fontSize: 14)),
               onPressed: () {
@@ -679,7 +680,7 @@ class AudioController extends GetxController
                 }
               },
             ),
-          if (isUgc && isLogin)
+          if (isUgc && isLogin && !PlatformUtils.isTv)
             DialogOption(
               child: const Text('分享至消息', style: TextStyle(fontSize: 14)),
               onPressed: () {

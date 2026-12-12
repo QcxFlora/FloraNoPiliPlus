@@ -26,6 +26,7 @@ import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -316,21 +317,24 @@ class AuthorPanel extends StatelessWidget {
                 leading: const Icon(Icons.save_alt, size: 19),
                 title: Text('保存动态', style: theme.textTheme.titleSmall!),
               ),
-              ListTile(
-                title: Text(
-                  '分享动态',
-                  style: theme.textTheme.titleSmall,
+              // 电视端不提供分享
+              if (!PlatformUtils.isTv)
+                ListTile(
+                  title: Text(
+                    '分享动态',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  leading: const Icon(Icons.share_outlined, size: 19),
+                  onTap: () {
+                    Get.back();
+                    ShareUtils.shareText(
+                      '${HttpString.opusBaseUrl}/${item.idStr}',
+                    );
+                  },
+                  minLeadingWidth: 0,
                 ),
-                leading: const Icon(Icons.share_outlined, size: 19),
-                onTap: () {
-                  Get.back();
-                  ShareUtils.shareText(
-                    '${HttpString.opusBaseUrl}/${item.idStr}',
-                  );
-                },
-                minLeadingWidth: 0,
-              ),
-              if (BiliUtils.isDynOrArticle(commentType) &&
+              if (!PlatformUtils.isTv &&
+                  BiliUtils.isDynOrArticle(commentType) &&
                   item.modules.moduleDynamic?.major?.blocked == null)
                 ListTile(
                   title: Text('分享至消息', style: theme.textTheme.titleSmall),

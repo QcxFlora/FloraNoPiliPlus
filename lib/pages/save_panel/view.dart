@@ -310,6 +310,10 @@ class _SavePanelState extends State<SavePanel> {
       if (isShare) {
         Get.back();
         SmartDialog.dismiss();
+        if (PlatformUtils.isTv) {
+          SmartDialog.showToast('电视端不支持分享');
+          return;
+        }
         SharePlus.instance.share(
           ShareParams(
             files: [
@@ -595,7 +599,8 @@ class _SavePanelState extends State<SavePanel> {
                       showBottom = !showBottom;
                     }),
                   ),
-                  if (PlatformUtils.isMobile)
+                  // 电视端不提供分享
+                  if (PlatformUtils.isMobile && !PlatformUtils.isTv)
                     iconButton(
                       size: 42,
                       tooltip: '分享',

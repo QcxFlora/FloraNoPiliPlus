@@ -98,7 +98,7 @@ void imageSaveDialog({
                           icon: const Icon(Icons.watch_later_outlined),
                         ),
                       if (cover != null && cover.isNotEmpty) ...[
-                        if (PlatformUtils.isMobile)
+                        if (PlatformUtils.isMobile && !PlatformUtils.isTv)
                           iconButton(
                             iconSize: _iconSize,
                             tooltip: '分享',

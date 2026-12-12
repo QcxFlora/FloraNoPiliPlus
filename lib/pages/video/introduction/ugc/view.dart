@@ -544,13 +544,15 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
               text: '再看',
             ),
           ),
-          ActionItem(
-            icon: const Icon(FontAwesomeIcons.shareFromSquare),
-            onTap: () => introController.actionShareVideo(context),
-            selectStatus: false,
-            semanticsLabel: '分享',
-            text: !isLoading ? NumUtils.numFormat(stat!.share!) : null,
-          ),
+          // 电视端不提供分享
+          if (!PlatformUtils.isTv)
+            ActionItem(
+              icon: const Icon(FontAwesomeIcons.shareFromSquare),
+              onTap: () => introController.actionShareVideo(context),
+              selectStatus: false,
+              semanticsLabel: '分享',
+              text: !isLoading ? NumUtils.numFormat(stat!.share!) : null,
+            ),
         ],
       ),
     );

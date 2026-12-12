@@ -22,6 +22,19 @@ jobs:
                   flutter-version-file: pubspec.yaml
                   cache: true
 
+            # 防回归：电视端不允许「按设备类型放大尺寸」。
+            # 电视 = 电脑端布局，尺寸只有一套常量；手机测试包改完必须和电视看到的一样。
+            # 允许的是**行为**分支（如 !PlatformUtils.isTv 隐藏按钮），禁止的是 isTv ? <数字>。
+            - name: 检查是否有按设备放大的尺寸
+              run: |
+                  hits=$(grep -rnE "isTv[[:space:]]*\?[[:space:]]*[0-9]" lib/ || true)
+                  if [ -n "$hits" ]; then
+                    echo "::error::发现按设备放大尺寸的写法，请改成统一常量："
+                    echo "$hits"
+                    exit 1
+                  fi
+                  echo "OK：没有按设备放大的尺寸"
+
             - name: 解析依赖并分析
               run: |
                   flutter pub get

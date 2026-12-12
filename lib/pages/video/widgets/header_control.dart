@@ -2004,19 +2004,21 @@ class HeaderControlState extends State<HeaderControl>
                     semanticsLabel: '缓存',
                   ),
                 ),
-                SizedBox(
-                  width: btnWidth,
-                  height: btnHeight,
-                  child: ActionItem(
-                    expand: false,
-                    icon: const Icon(
-                      FontAwesomeIcons.shareFromSquare,
-                      color: Colors.white,
+                // 电视端不提供分享（遥控器没法选目标 App）
+                if (!PlatformUtils.isTv)
+                  SizedBox(
+                    width: btnWidth,
+                    height: btnHeight,
+                    child: ActionItem(
+                      expand: false,
+                      icon: const Icon(
+                        FontAwesomeIcons.shareFromSquare,
+                        color: Colors.white,
+                      ),
+                      onTap: () => introController.actionShareVideo(context),
+                      semanticsLabel: '分享',
                     ),
-                    onTap: () => introController.actionShareVideo(context),
-                    semanticsLabel: '分享',
                   ),
-                ),
               ],
             ),
         ],

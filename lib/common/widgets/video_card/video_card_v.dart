@@ -3,7 +3,6 @@ import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
-import 'package:PiliPlus/common/widgets/video_popup_menu.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/home/rcmd/result.dart';
 import 'package:PiliPlus/models/model_rec_video_item.dart';
@@ -136,20 +135,6 @@ class VideoCardV extends StatelessWidget {
             ),
           ),
         ),
-        // 电视端不渲染右下角悬浮「更多」小按钮（29x29）：遥控器方向键不再
-        // 逐个遍历到小按钮，焦点只停在整张卡片上；移动/桌面端保持原行为
-        if (!isTv && videoItem.goto == 'av')
-          Positioned(
-            right: -5,
-            bottom: -2,
-            width: 29,
-            height: 29,
-            child: VideoPopupMenu(
-              iconSize: 17,
-              videoItem: videoItem,
-              onRemove: onRemove,
-            ),
-          ),
       ],
     );
   }
@@ -157,7 +142,6 @@ class VideoCardV extends StatelessWidget {
   Widget content(BuildContext context) {
     final theme = Theme.of(context);
     // 桌面端式密度：字号与手机端一致，不做设备自适应放大（电视靠界面缩放调）
-    final bool isTv = PlatformUtils.isTv;
     final double ownerFontSize = theme.textTheme.labelMedium?.fontSize ?? 12;
     return Expanded(
       child: Padding(
@@ -224,9 +208,7 @@ class VideoCardV extends StatelessWidget {
                     ),
                   ),
                 ),
-                // 电视端已不渲染悬浮菜单按钮，无需再为其预留右侧空间
-                if (!isTv && videoItem.goto == 'av')
-                  const SizedBox(width: 10),
+
               ],
             ),
           ],

@@ -39,9 +39,6 @@ class _MainAppState extends PopScopeState<MainApp>
   @override
   bool get initCanPop => false;
 
-  /// 电视端：左侧导航项、图标、字号整体放大（电视离得远，遥控器焦点也要够大）
-  bool get _isTv => PlatformUtils.isTv;
-
   @override
   void initState() {
     super.initState();
@@ -257,31 +254,11 @@ class _MainAppState extends PopScopeState<MainApp>
                       _padding.left,
                 ),
                 child: NavigationDrawerTheme(
-                  // 电视端：导航项行高 64、图标 30、字号 +2，
-                  // 选中态用主题粉铺底 + 加粗，遥控器焦点和选中状态都更明显
-                  data: _isTv
-                      ? NavigationDrawerThemeData(
-                          tileHeight: 64,
-                          indicatorColor: _colorScheme.primary.withValues(
-                            alpha: 0.16,
-                          ),
-                          labelTextStyle: WidgetStateProperty.resolveWith(
-                            (states) => TextStyle(
-                              fontSize: 14,
-                              fontWeight: states.contains(WidgetState.selected)
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              color: states.contains(WidgetState.selected)
-                                  ? _colorScheme.primary
-                                  : null,
-                            ),
-                          ),
-                          iconTheme: const WidgetStatePropertyAll(
-                            IconThemeData(size: 30),
-                          ),
-                        )
-                      : (Theme.of(context).navigationDrawerTheme ??
-                            const NavigationDrawerThemeData()),
+                  // 尺寸只有一套：电视、桌面、手机共用主题默认的导航样式。
+                  // 不要再按 _isTv 放大行高/图标/字号——那样手机测试包和电视上看的不一样。
+                  data:
+                      Theme.of(context).navigationDrawerTheme ??
+                      const NavigationDrawerThemeData(),
                   child: NavigationDrawer(
                   /// apply `lib/scripts/navigation_drawer.patch`
                   flex: 5,
@@ -326,31 +303,13 @@ class _MainAppState extends PopScopeState<MainApp>
       }
       return Obx(
         () => NavigationRailTheme(
-          // 电视端：图标 30、字号 +2、选中指示器与文字用主题粉，远处也能看清
-          data: _isTv
-              ? NavigationRailThemeData(
-                  minWidth: 96,
-                  indicatorColor: _colorScheme.primary.withValues(alpha: 0.16),
-                  selectedIconTheme: IconThemeData(
-                    size: 30,
-                    color: _colorScheme.primary,
-                  ),
-                  unselectedIconTheme: const IconThemeData(size: 30),
-                  selectedLabelTextStyle: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: _colorScheme.primary,
-                  ),
-                  unselectedLabelTextStyle: const TextStyle(fontSize: 14),
-                )
-              : (Theme.of(context).navigationRailTheme ??
-                    const NavigationRailThemeData()),
+          // 尺寸只有一套：不再按 _isTv 放大图标/字号/导轨宽度
+          data:
+              Theme.of(context).navigationRailTheme ??
+              const NavigationRailThemeData(),
           child: NavigationRail(
             groupAlignment: 0.5,
-            // 电视端始终显示文字标签（未选中项也显示），减少遥控器误操作
-            labelType: _isTv
-                ? NavigationRailLabelType.all
-                : (_mainController.hideSideBarLabel ? .none : .selected),
+            labelType: _mainController.hideSideBarLabel ? .none : .selected,
             leading: userAndSearchVertical(),
             backgroundColor: Colors.transparent,
             onDestinationSelected: _mainController.setIndex,

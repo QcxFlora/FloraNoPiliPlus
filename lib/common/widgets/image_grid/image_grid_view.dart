@@ -148,7 +148,7 @@ class ImageGridView extends StatelessWidget {
       context: context,
       position: PageUtils.menuPosition(offset),
       items: [
-        if (PlatformUtils.isMobile)
+        if (PlatformUtils.isMobile && !PlatformUtils.isTv)
           PopupMenuItem(
             height: 42,
             onTap: () => ImageUtils.onShareImg(item.url),

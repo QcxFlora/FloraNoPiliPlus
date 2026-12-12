@@ -32,6 +32,11 @@ abstract final class ImageUtils {
 
   // 图片分享
   static Future<void> onShareImg(String url) async {
+    // 电视端不支持分享（入口已隐藏，这里兜底）
+    if (PlatformUtils.isTv) {
+      SmartDialog.showToast('电视端不支持分享，请用手机配对端保存');
+      return;
+    }
     try {
       SmartDialog.showLoading();
       final res = await CacheManager.manager.getSingleFile(

@@ -31,6 +31,7 @@ import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -296,13 +297,16 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
                 //     },
                 //   ),
                 // ),
-                Expanded(
-                  child: textIconButton(
-                    icon: CustomIcons.share_node,
-                    text: '分享',
-                    onPressed: () => ShareUtils.shareText(controller.shareUrl),
+                // 电视端不提供分享
+                if (!PlatformUtils.isTv)
+                  Expanded(
+                    child: textIconButton(
+                      icon: CustomIcons.share_node,
+                      text: '分享',
+                      onPressed: () =>
+                          ShareUtils.shareText(controller.shareUrl),
+                    ),
                   ),
-                ),
                 Expanded(
                   child: Builder(
                     builder: (context) => textIconButton(

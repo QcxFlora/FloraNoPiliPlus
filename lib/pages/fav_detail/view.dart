@@ -20,6 +20,7 @@ import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -199,6 +200,8 @@ class _FavDetailPageState extends State<FavDetailPage>
         final attr = controller.folderInfo.value.attr;
         return attr == -1 || !BiliUtils.isPublicFav(attr)
             ? const SizedBox.shrink()
+            : PlatformUtils.isTv
+            ? const SizedBox.shrink()
             : IconButton(
                 iconSize: 22,
                 tooltip: '分享',
@@ -258,7 +261,9 @@ class _FavDetailPageState extends State<FavDetailPage>
                   onTap: () => controller.onFav(folderInfo.favState == 1),
                   child: Text('${folderInfo.favState == 1 ? '取消' : ''}收藏'),
                 ),
-              if (BiliUtils.isPublicFav(folderInfo.attr))
+              // 电视端不提供分享
+              if (!PlatformUtils.isTv &&
+                  BiliUtils.isPublicFav(folderInfo.attr))
                 PopupMenuItem(
                   onTap: () => showModalBottomSheet(
                     context: context,

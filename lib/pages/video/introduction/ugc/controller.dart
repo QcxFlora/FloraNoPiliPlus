@@ -375,7 +375,8 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
               PiliAndroidHelper.openUrl(videoUrl);
             },
           ),
-          if (PlatformUtils.isMobile)
+          // 电视端不提供分享
+          if (PlatformUtils.isMobile && !PlatformUtils.isTv)
             ListTile(
               dense: true,
               title: const Text(
@@ -391,7 +392,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
                 );
               },
             ),
-          if (isLogin)
+          if (isLogin && !PlatformUtils.isTv)
             ListTile(
               dense: true,
               title: const Text(
@@ -419,7 +420,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
                 );
               },
             ),
-          if (isLogin)
+          if (isLogin && !PlatformUtils.isTv)
             ListTile(
               dense: true,
               title: const Text(

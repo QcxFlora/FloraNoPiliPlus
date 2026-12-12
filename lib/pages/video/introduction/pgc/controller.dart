@@ -170,7 +170,8 @@ class PgcIntroController extends CommonIntroController {
               PiliAndroidHelper.openUrl(videoUrl);
             },
           ),
-          if (PlatformUtils.isMobile)
+          // 电视端不提供分享
+          if (PlatformUtils.isMobile && !PlatformUtils.isTv)
             DialogOption(
               child: const Text('分享视频', style: TextStyle(fontSize: 14)),
               onPressed: () {
@@ -182,7 +183,7 @@ class PgcIntroController extends CommonIntroController {
                 );
               },
             ),
-          if (isLogin)
+          if (isLogin && !PlatformUtils.isTv)
             DialogOption(
               child: const Text('分享至动态', style: TextStyle(fontSize: 14)),
               onPressed: () {
