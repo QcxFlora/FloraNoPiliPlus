@@ -37,7 +37,7 @@ if ($apps.Count -ne 1) { throw "Expected one app executable at the bundle root; 
 # Flutter AOT + plugin DLLs, media_kit's bundled libraries, WebView2 and nativeapi's FFI asset.
 $required = @(
     'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets/AssetManifest.bin',
-    'media_kit_video_plugin.dll', 'media_kit_libs_windows_video_plugin.dll', 'libmpv-2.dll',
+    'media_kit_video_plugin.dll', 'media_kit_libs_windows_video_plugin.dll', 'media_kit_native_event_loop.dll', 'libmpv-2.dll',
     'd3dcompiler_47.dll', 'libEGL.dll', 'libGLESv2.dll', 'vk_swiftshader.dll', 'vulkan-1.dll', 'zlib.dll',
     'flutter_inappwebview_windows_plugin.dll', 'WebView2Loader.dll', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'
 )
