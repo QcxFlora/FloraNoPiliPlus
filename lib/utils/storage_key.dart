@@ -239,6 +239,8 @@ abstract final class SettingBoxKey {
       displayMode = 'displayMode',
       smallCardWidth = 'smallCardWidth',
       recommendCardWidth = 'recommendCardWidth',
+      // 电视端主页固定列数（3~8，默认 6）：遥控器横移一次就跨一整列，列数要能调
+      tvGridColumns = 'tvGridColumns',
       dynamicsWaterfallFlow = 'dynamicsWaterfallFlow',
       upPanelPosition = 'upPanelPosition',
       dynamicsShowAllFollowedUp = 'dynamicsShowAllFollowedUp',

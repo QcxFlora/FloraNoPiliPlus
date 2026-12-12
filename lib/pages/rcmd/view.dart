@@ -73,13 +73,35 @@ class _RcmdPageState extends State<RcmdPage>
     return child;
   }
 
-  late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: Style.cardSpace,
-    crossAxisSpacing: Style.cardSpace,
-    maxCrossAxisExtent: Pref.recommendCardWidth,
-    childAspectRatio: Style.aspectRatio,
-    mainAxisExtent: MediaQuery.textScalerOf(context).scale(90),
-  );
+  // 电视端改成**固定列数**（默认 6，设置里可调 3~8）：遥控器横移一次跨一整列，
+  // 自适应列宽会出现"这一行列数变了"的跳变，手感很差。
+  // 高度不能写死：列数越多格子越窄，封面（16:9）也跟着变矮，
+  // 所以按"估算的格子宽度 -> 封面高 + 文字区"反算 childAspectRatio，避免溢出。
+  SliverGridDelegate get gridDelegate {
+    if (PlatformUtils.isTv) {
+      final columns = Pref.tvGridColumns;
+      final screenW = MediaQuery.sizeOf(context).width;
+      // 内容区宽 = 整屏 - 左侧导航(约 220) - 页面内边距
+      final contentW = (screenW - 220 - 48).clamp(320.0, screenW);
+      final cellW =
+          (contentW - Style.cardSpace * (columns - 1)) / columns;
+      final coverH = cellW * 9 / 16;
+      final textH = MediaQuery.textScalerOf(context).scale(86);
+      return SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
+        mainAxisSpacing: Style.cardSpace,
+        crossAxisSpacing: Style.cardSpace,
+        childAspectRatio: cellW / (coverH + textH),
+      );
+    }
+    return SliverGridDelegateWithExtentAndRatio(
+      mainAxisSpacing: Style.cardSpace,
+      crossAxisSpacing: Style.cardSpace,
+      maxCrossAxisExtent: Pref.recommendCardWidth,
+      childAspectRatio: Style.aspectRatio,
+      mainAxisExtent: MediaQuery.textScalerOf(context).scale(90),
+    );
+  }
 
   Widget _buildBody(
     ColorScheme colorScheme,

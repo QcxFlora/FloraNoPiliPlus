@@ -169,6 +169,14 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     onChanged: (value) => enableEmoteTooltip = value,
   ),
   NormalModel(
+    title: '主页列数（电视端）',
+    leading: const Icon(Icons.grid_view_outlined),
+    getSubtitle: () =>
+        '当前 ${Pref.tvGridColumns} 列（3~8 可调）。列数越少，卡片越大越好点；'
+        '列数越多，一屏看到的内容越多。',
+    onTap: _showTvColumnsDialog,
+  ),
+  NormalModel(
     leading: const Icon(Icons.calendar_view_week_outlined),
     title: '列表宽度（dp）限制',
     getSubtitle: () =>
@@ -772,6 +780,45 @@ Future<void> _showTransitionDialog(
     Get.rootController.defaultTransition = res;
     await GStorage.setting.put(SettingBoxKey.pageTransition, res.index);
     setState();
+  }
+}
+
+Future<void> _showTvColumnsDialog(
+  BuildContext context,
+  VoidCallback setState,
+) async {
+  final current = Pref.tvGridColumns;
+  final res = await showDialog<int>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: const Text('主页列数'),
+      children: [
+        for (var n = 3; n <= 8; n++)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, n),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  Icon(
+                    n == current
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off,
+                    size: 22,
+                  ),
+                  const SizedBox(width: 14),
+                  Text('$n 列', style: const TextStyle(fontSize: 16)),
+                ],
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+  if (res != null) {
+    await GStorage.setting.put(SettingBoxKey.tvGridColumns, res);
+    setState();
+    SmartDialog.showToast('主页改为 $res 列');
   }
 }
 

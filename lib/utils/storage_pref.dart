@@ -185,6 +185,12 @@ abstract final class Pref {
   static int get previewQ =>
       _setting.get(SettingBoxKey.previewQuality, defaultValue: 100);
 
+  /// 电视端主页列数：默认 6，允许 3~8（遥控器横移一次跨一整列，列数太多不好点）
+  static int get tvGridColumns {
+    final v = _setting.get(SettingBoxKey.tvGridColumns, defaultValue: 6);
+    return v.clamp(3, 8);
+  }
+
   // 电视端卡片默认更大：1080p 上 240 会排成七八列，字小到看不清
   static double get smallCardWidth => _setting.get(
     SettingBoxKey.smallCardWidth,
