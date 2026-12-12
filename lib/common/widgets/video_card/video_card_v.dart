@@ -101,11 +101,7 @@ class VideoCardV extends StatelessWidget {
               crossAxisAlignment: .start,
               children: [
                 AspectRatio(
-                  // 电视端封面改用 16:9（B 站封面源比例），网格 childAspectRatio 已同步，
-                  // 340 宽下封面约 191 高，既不变形也不额外裁切
-                  aspectRatio: isTv
-                      ? Style.aspectRatio16x9
-                      : Style.aspectRatio,
+                  aspectRatio: isTv ? Style.aspectRatio16x9 : Style.aspectRatio,
                   child: LayoutBuilder(
                     builder: (context, boxConstraints) {
                       double maxWidth = boxConstraints.maxWidth;
@@ -125,14 +121,7 @@ class VideoCardV extends StatelessWidget {
                               right: 7,
                               size: .small,
                               type: .gray,
-                              // 电视端时长角标加大，远距离可读
-                              fontSize: isTv ? 12 : 11,
-                              padding: isTv
-                                  ? const EdgeInsets.symmetric(
-                                      vertical: 3,
-                                      horizontal: 5,
-                                    )
-                                  : null,
+                              fontSize: 11,
                               text: DurationUtils.formatDuration(
                                 videoItem.duration,
                               ),
@@ -167,10 +156,9 @@ class VideoCardV extends StatelessWidget {
 
   Widget content(BuildContext context) {
     final theme = Theme.of(context);
-    // 电视端：标题 +4、UP 主名 +2、行距加大；仍限 2 行 + ellipsis，340 宽下不溢出
+    // 桌面端式密度：字号与手机端一致，不做设备自适应放大（电视靠界面缩放调）
     final bool isTv = PlatformUtils.isTv;
-    final double ownerFontSize =
-        (theme.textTheme.labelMedium?.fontSize ?? 12) + (isTv ? 1 : 0);
+    final double ownerFontSize = theme.textTheme.labelMedium?.fontSize ?? 12;
     return Expanded(
       child: Padding(
         padding: const .fromLTRB(6, 5, 6, 5),
@@ -183,8 +171,8 @@ class VideoCardV extends StatelessWidget {
                 maxLines: 2,
                 overflow: .ellipsis,
                 style: TextStyle(
-                  fontSize: isTv ? 15 : null,
-                  height: isTv ? 1.4 : 1.38,
+                  fontSize: null,
+                  height: 1.38,
                 ),
               ),
             ),
@@ -198,7 +186,7 @@ class VideoCardV extends StatelessWidget {
                     isStack: false,
                     size: .small,
                     type: .line_primary,
-                    fontSize: isTv ? 10 : 9,
+                    fontSize: 9,
                   ),
                 if (videoItem.rcmdReason != null)
                   PBadge(
@@ -213,7 +201,7 @@ class VideoCardV extends StatelessWidget {
                     isStack: false,
                     size: .small,
                     type: .line_primary,
-                    fontSize: isTv ? 10 : 9,
+                    fontSize: 9,
                   ),
                 if (videoItem.isFollowed)
                   const PBadge(
@@ -230,7 +218,7 @@ class VideoCardV extends StatelessWidget {
                     overflow: .ellipsis,
                     semanticsLabel: 'UP：${videoItem.owner.name}',
                     style: TextStyle(
-                      height: isTv ? 1.52 : 1.5,
+                      height: 1.5,
                       fontSize: ownerFontSize,
                       color: theme.colorScheme.outline,
                     ),

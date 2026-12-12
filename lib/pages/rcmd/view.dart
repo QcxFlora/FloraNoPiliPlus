@@ -44,8 +44,19 @@ class _RcmdPageState extends State<RcmdPage>
           slivers: [
             SliverPadding(
               padding: const .only(top: Style.cardSpace, bottom: 100),
-              sliver: Obx(
-                () => _buildBody(colorScheme, controller.loadingState.value),
+              sliver: SliverLayoutBuilder(
+                builder: (context, constraints) {
+                  final delegate = _gridDelegate(
+                    constraints.crossAxisExtent,
+                  );
+                  return Obx(
+                    () => _buildBody(
+                      colorScheme,
+                      controller.loadingState.value,
+                      delegate,
+                    ),
+                  );
+                },
               ),
             ),
           ],
@@ -75,23 +86,22 @@ class _RcmdPageState extends State<RcmdPage>
 
   // 电视端改成**固定列数**（默认 6，设置里可调 3~8）：遥控器横移一次跨一整列，
   // 自适应列宽会出现"这一行列数变了"的跳变，手感很差。
-  // 高度不能写死：列数越多格子越窄，封面（16:9）也跟着变矮，
-  // 所以按"估算的格子宽度 -> 封面高 + 文字区"反算 childAspectRatio，避免溢出。
-  SliverGridDelegate get gridDelegate {
+  /// 电视端固定列数（默认 6，设置可调 3~8）。
+  ///
+  /// 桌面端思路：列数写死、不随屏宽变化；格子高 = 封面(16:9) + 固定文字区。
+  /// 格子宽度用 SliverLayoutBuilder 拿真实可用宽度，不去猜"整屏减侧栏"。
+  SliverGridDelegate _gridDelegate(double crossAxisExtent) {
     if (PlatformUtils.isTv) {
       final columns = Pref.tvGridColumns;
-      final screenW = MediaQuery.sizeOf(context).width;
-      // 内容区宽 = 整屏 - 左侧导航(约 220) - 页面内边距
-      final contentW = (screenW - 220 - 48).clamp(320.0, screenW);
       final cellW =
-          (contentW - Style.cardSpace * (columns - 1)) / columns;
-      final coverH = cellW * 9 / 16;
-      final textH = MediaQuery.textScalerOf(context).scale(78);
+          (crossAxisExtent - Style.cardSpace * (columns - 1)) / columns;
       return SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
         mainAxisSpacing: Style.cardSpace,
         crossAxisSpacing: Style.cardSpace,
-        childAspectRatio: cellW / (coverH + textH),
+        // 文字区固定 78：放两行标题 + 一行 UP 主/播放量
+        mainAxisExtent: cellW * 9 / 16 +
+            MediaQuery.textScalerOf(context).scale(78),
       );
     }
     return SliverGridDelegateWithExtentAndRatio(
@@ -106,13 +116,14 @@ class _RcmdPageState extends State<RcmdPage>
   Widget _buildBody(
     ColorScheme colorScheme,
     LoadingState<List<dynamic>?> loadingState,
+    SliverGridDelegate delegate,
   ) {
     return switch (loadingState) {
-      Loading() => _buildSkeleton,
+      Loading() => _buildSkeleton(delegate),
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
-                gridDelegate: gridDelegate,
+                gridDelegate: delegate,
                 itemBuilder: (context, index) {
                   if (index == response.length - 1) {
                     controller.onLoadMore();
@@ -175,8 +186,8 @@ class _RcmdPageState extends State<RcmdPage>
     };
   }
 
-  Widget get _buildSkeleton => SliverGrid(
-    gridDelegate: gridDelegate,
+  Widget _buildSkeleton(SliverGridDelegate delegate) => SliverGrid(
+    gridDelegate: delegate,
     delegate: const SliverSingleChildDelegate(
       count: 10,
       child: VideoCardVSkeleton(),

@@ -120,23 +120,18 @@ class _TvFocusIndicatorState extends State<TvFocusIndicator> {
             // 位置变化时有轻微跟随动画，视线容易追上
             duration: const Duration(milliseconds: 110),
             curve: Curves.easeOut,
-            left: rect.left - 4,
-            top: rect.top - 4,
-            width: rect.width + 8,
-            height: rect.height + 8,
+            left: rect.left - 3,
+            top: rect.top - 3,
+            width: rect.width + 6,
+            height: rect.height + 6,
             child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  // 一米外也要看得见：4px 描边 + 外发光
-                  border: Border.all(color: primary, width: 4),
-                  boxShadow: [
-                    BoxShadow(
-                      color: primary.withValues(alpha: 0.55),
-                      blurRadius: 20,
-                      spreadRadius: 2,
-                    ),
-                  ],
+                  borderRadius: BorderRadius.circular(10),
+                  // 焦点靠**描边**表达，不加外发光。
+                  // 之前那圈 blur 20 / alpha 0.55 的粉色光晕会把周围整片染粉，
+                  // 看起来像"整个屏幕蒙了粉色滤镜"——不是 Material 也不是 Leanback 的做法。
+                  border: Border.all(color: primary, width: 2.5),
                 ),
               ),
             ),

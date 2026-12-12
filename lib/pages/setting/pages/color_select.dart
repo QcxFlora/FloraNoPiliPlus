@@ -17,7 +17,6 @@ import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
-import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:collection/collection.dart';
 import 'package:flex_seed_scheme/flex_seed_scheme.dart';
 import 'package:get/get.dart';
@@ -214,8 +213,7 @@ class _PresetColorButtonState extends State<_PresetColorButton> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isTv = PlatformUtils.isTv;
-    final size = isTv ? 64.0 : 50.0;
+    const size = 48.0;
     final primary = theme.colorScheme.primary;
     return InkWell(
       onTap: widget.onTap,
@@ -232,7 +230,7 @@ class _PresetColorButtonState extends State<_PresetColorButton> {
           // 焦点环：电视端加粗到 3，并铺一层主题色底，遥控器焦点一眼可见
           border: Border.all(
             color: _focused ? primary : Colors.transparent,
-            width: isTv ? 3 : 2,
+            width: 2,
           ),
           color: _focused
               ? primary.withValues(alpha: 0.12)
@@ -240,7 +238,7 @@ class _PresetColorButtonState extends State<_PresetColorButton> {
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          spacing: isTv ? 6 : 3,
+          spacing: 3,
           children: [
             SizedBox.square(
               dimension: size,
@@ -258,7 +256,7 @@ class _PresetColorButtonState extends State<_PresetColorButton> {
             Text(
               widget.label,
               style: TextStyle(
-                fontSize: isTv ? 13 : 12,
+                fontSize: 12,
                 fontWeight: widget.selected || _focused
                     ? FontWeight.w600
                     : FontWeight.w400,

@@ -116,14 +116,7 @@ class VideoCardH extends StatelessWidget {
                                 right: 6.0,
                                 bottom: 6.0,
                                 type: .gray,
-                                // 电视端时长角标加大，远距离可读
-                                fontSize: isTv ? 12 : 11,
-                                padding: isTv
-                                    ? const EdgeInsets.symmetric(
-                                        vertical: 2,
-                                        horizontal: 4,
-                                      )
-                                    : null,
+                                fontSize: 11,
                               ),
                           ],
                         );
@@ -161,8 +154,8 @@ class VideoCardH extends StatelessWidget {
     // 电视端标题字号 +2、行距加大；H 卡片高度由网格固定，增量保持保守
     final bool isTv = PlatformUtils.isTv;
     final double titleFontSize =
-        (theme.textTheme.bodyMedium?.fontSize ?? 14) + (isTv ? 1 : 0);
-    final double titleHeight = isTv ? 1.46 : 1.42;
+        theme.textTheme.bodyMedium?.fontSize ?? 14;
+    final double titleHeight = 1.42;
     return Expanded(
       child: Column(
         crossAxisAlignment: .start,
@@ -211,7 +204,7 @@ class VideoCardH extends StatelessWidget {
             style: TextStyle(
               // 电视端 UP 主/发布时间字号加大，行距略放松
               fontSize: 12,
-              height: isTv ? 1.15 : 1,
+              height: 1,
               color: theme.colorScheme.outline,
               overflow: .ellipsis,
             ),
