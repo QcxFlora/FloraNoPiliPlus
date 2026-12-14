@@ -8,6 +8,7 @@ import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FansPage extends StatefulWidget {
@@ -53,7 +54,7 @@ class _FansPageState extends FollowTypePageState<FansPage> {
 
   @override
   PreferredSizeWidget? get appBar => widget.showName
-      ? AppBar(
+      ? FloraAppBar(
           title: controller.isOwner
               ? const Text('我的粉丝')
               : Obx(() {

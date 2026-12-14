@@ -1,6 +1,8 @@
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/models/common/setting_type.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
 class CommonSetting extends StatefulWidget {
@@ -22,7 +24,10 @@ class _CommonSettingState extends State<CommonSetting> {
   late List<SettingsModel> settings;
 
   void _initSetting() {
-    settings = widget.settingType.settings;
+    settings = filterSettingsForPlatform(
+      widget.settingType.settings,
+      isTv: PlatformUtils.isTv,
+    );
   }
 
   @override
@@ -49,7 +54,9 @@ class _CommonSettingState extends State<CommonSetting> {
   Widget build(BuildContext context) {
     final showAppBar = widget.showAppBar;
     return SimpleScaffold(
-      appBar: showAppBar ? AppBar(title: Text(widget.settingType.title)) : null,
+      appBar: showAppBar
+          ? FloraAppBar(title: Text(widget.settingType.title))
+          : null,
       body: ListView.builder(
         key: ValueKey(widget.settingType),
         padding: EdgeInsets.only(

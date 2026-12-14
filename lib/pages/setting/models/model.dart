@@ -17,6 +17,9 @@ sealed class SettingsModel {
   final EdgeInsetsGeometry? contentPadding;
   final TextStyle? titleStyle;
 
+  /// 在电视界面隐藏此入口。可依据运行平台保留鼠标等能力的设置项。
+  final bool tvHidden;
+
   String? get title;
   Widget get widget;
   String get effectiveTitle;
@@ -27,13 +30,24 @@ sealed class SettingsModel {
     this.leading,
     this.contentPadding,
     this.titleStyle,
+    this.tvHidden = false,
   });
+}
+
+/// 为电视界面的分类列表和设置搜索应用同一套入口可见性。
+List<SettingsModel> filterSettingsForPlatform(
+  List<SettingsModel> settings, {
+  required bool isTv,
+}) {
+  if (!isTv) return settings;
+  return settings.where((item) => !item.tvHidden).toList();
 }
 
 class SplitModel extends SettingsModel {
   const SplitModel({
     super.contentPadding,
     super.titleStyle,
+    super.tvHidden,
     required this.normalModel,
     required this.switchModel,
   });
@@ -73,6 +87,7 @@ class PopupModel<T extends EnumWithLabel> extends SettingsModel {
     super.leading,
     super.contentPadding,
     super.titleStyle,
+    super.tvHidden,
     required this.value,
     required this.items,
     required this.onSelected,
@@ -118,6 +133,7 @@ class NormalModel extends SettingsModel {
     super.leading,
     super.contentPadding,
     super.titleStyle,
+    super.tvHidden,
     this.title,
     this.getTitle,
     this.getSubtitle,
@@ -130,6 +146,7 @@ class NormalModel extends SettingsModel {
     super.leading,
     super.contentPadding,
     super.titleStyle,
+    super.tvHidden,
     this.title,
     this.getTitle,
     this.getSubtitle,
@@ -170,6 +187,7 @@ class SwitchModel extends SettingsModel {
     super.leading,
     super.contentPadding,
     super.titleStyle,
+    super.tvHidden,
     required String this.title,
     required this.setKey,
     this.defaultVal = false,
@@ -184,6 +202,7 @@ class SwitchModel extends SettingsModel {
     this.needReboot = false,
     this.onChanged,
     this.onTap,
+    super.tvHidden,
   }) : title = null;
 
   @override
@@ -279,12 +298,14 @@ SettingsModel getVideoFilterSelectModel({
   required List<int> values,
   int defaultValue = 0,
   bool isFilter = true,
+  bool tvHidden = false,
   String? filterScope,
   ValueChanged<int>? onChanged,
 }) {
   assert(!isFilter || onChanged != null);
   int value = GStorage.setting.get(key, defaultValue: defaultValue);
   return NormalModel(
+    tvHidden: tvHidden,
     title: '$title${isFilter ? '过滤' : ''}',
     leading: const Icon(Icons.timelapse_outlined),
     subtitle: subtitle,

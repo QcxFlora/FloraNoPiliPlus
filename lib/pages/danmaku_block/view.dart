@@ -14,6 +14,7 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class DanmakuBlockPage extends StatefulWidget {
@@ -51,7 +52,7 @@ class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
   @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
-      appBar: AppBar(title: const Text('弹幕屏蔽')),
+      appBar: FloraAppBar(title: const Text('弹幕屏蔽')),
       body: Column(
         children: [
           TabBar(

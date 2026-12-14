@@ -12,6 +12,7 @@ import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _kMedalAlign = Alignment(-0.7, 0);
@@ -49,7 +50,7 @@ class _FansMedalPageState extends State<FansMedalPage> with MedalSettingMixin {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         title: Obx(() {
           final count = _controller.count.value;
           return Text('粉丝勋章${count != null ? '($count)' : ''}');

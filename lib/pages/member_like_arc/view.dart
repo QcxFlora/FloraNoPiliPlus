@@ -12,6 +12,7 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MemberLikeArcPage extends StatefulWidget {
@@ -45,7 +46,7 @@ class _MemberLikeArcPageState extends State<MemberLikeArcPage> {
   Widget build(BuildContext context) {
     final padding = MediaQuery.viewPaddingOf(context);
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         title: Text(
           '${widget.mid == mid ? '我' : '${widget.name}'}的推荐',
         ),

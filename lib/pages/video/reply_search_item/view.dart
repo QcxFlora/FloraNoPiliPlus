@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -37,7 +38,7 @@ class _ReplySearchPageState extends State<ReplySearchPage> {
   @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         actions: [
           IconButton(
             tooltip: '搜索',

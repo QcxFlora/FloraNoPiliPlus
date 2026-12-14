@@ -15,6 +15,7 @@ import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:flutter_sortable_wrap/sortable_wrap.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class LiveAreaPage extends StatefulWidget {
@@ -32,7 +33,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
     final ThemeData theme = Theme.of(context);
     final padding = MediaQuery.viewPaddingOf(context);
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         title: const Text('全部标签'),
         actions: _controller.isLogin
             ? [

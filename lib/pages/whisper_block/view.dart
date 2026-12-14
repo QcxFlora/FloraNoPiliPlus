@@ -11,6 +11,7 @@ import 'package:PiliPlus/pages/whisper_block/controller.dart';
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 import 'package:flutter_svg/svg.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class WhisperBlockPage extends StatefulWidget {
@@ -29,7 +30,7 @@ class _WhisperBlockPageState extends State<WhisperBlockPage> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     return SimpleScaffold(
-      appBar: AppBar(title: const Text('消息屏蔽词')),
+      appBar: FloraAppBar(title: const Text('消息屏蔽词')),
       body: Obx(() => _buildBody(theme, _controller.loadingState.value)),
     );
   }

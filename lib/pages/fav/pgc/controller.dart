@@ -4,17 +4,36 @@ import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models_new/fav/fav_pgc/data.dart';
 import 'package:PiliPlus/models_new/fav/fav_pgc/list.dart';
 import 'package:PiliPlus/pages/common/multi_select/multi_select_controller.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:PiliPlus/pages/fav/controller_scope.dart';
+import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
-import 'package:material_ui/material_ui.dart';
 
 class FavPgcController
     extends MultiSelectController<FavPgcData, FavPgcItemModel> {
   final int type;
   final int followStatus;
 
-  FavPgcController(this.type, this.followStatus);
+  final FavControllers _controllers;
+
+  FavPgcController._(this._controllers, this.type, this.followStatus);
+
+  static String _list(int type, int status) => '$type/$status';
+
+  static FavPgcController obtain(
+    FavControllers controllers,
+    int type,
+    int status,
+  ) => controllers.put(
+    () => FavPgcController._(controllers, type, status),
+    list: _list(type, status),
+  );
+
+  static FavPgcController? lookup(
+    FavControllers controllers,
+    int type,
+    int status,
+  ) => controllers.find<FavPgcController>(list: _list(type, status));
 
   @override
   void onInit() {
@@ -37,11 +56,8 @@ class FavPgcController
   }
 
   @override
-  Future<LoadingState<FavPgcData>> customGetData() => FavHttp.favPgc(
-    type: type,
-    followStatus: followStatus,
-    pn: page,
-  );
+  Future<LoadingState<FavPgcData>> customGetData() =>
+      FavHttp.favPgc(type: type, followStatus: followStatus, pn: page);
 
   void onDisable() {
     if (checkedCount != 0) {
@@ -76,8 +92,9 @@ class FavPgcController
     );
     if (res case Success(:final response)) {
       try {
-        final ctr = Get.find<FavPgcController>(tag: '$type$followStatus');
-        if (ctr.loadingState.value case Success(:final response)) {
+        final ctr = lookup(_controllers, type, followStatus);
+        if (ctr?.loadingState.value case Success(:final response)
+            when ctr != null) {
           response?.insertAll(
             0,
             removeList.map((item) => item..checked = false),
@@ -106,8 +123,9 @@ class FavPgcController
       final item = list.removeAt(index);
       loadingState.refresh();
       try {
-        final ctr = Get.find<FavPgcController>(tag: '$type$followStatus');
-        if (ctr.loadingState.value case Success(:final response)) {
+        final ctr = lookup(_controllers, type, followStatus);
+        if (ctr?.loadingState.value case Success(:final response)
+            when ctr != null) {
           response?.insert(0, item);
           ctr
             ..loadingState.refresh()

@@ -11,6 +11,8 @@ import 'package:PiliPlus/models/common/msg/msg_unread_type.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/pages/dynamics/controller.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
+import 'package:PiliPlus/pages/main/tv_browse_memory.dart';
+import 'package:PiliPlus/pages/rcmd/controller.dart';
 import 'package:PiliPlus/pages/mine/view.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
@@ -40,6 +42,14 @@ class MainController extends GetxController
   bool useBottomNav = true;
   late dynamic controller;
   final RxInt selectedIndex = 0.obs;
+  late final RxString tvSection;
+
+  List<String> get tvSections => [
+    for (final tab in homeController.tabs) tab.name,
+    NavigationBarType.dynamics.name,
+    TvBrowseMemory.favorites,
+    NavigationBarType.mine.name,
+  ];
 
   final RxInt dynCount = 0.obs;
   late DynamicBadgeMode dynamicBadgeMode;
@@ -79,15 +89,25 @@ class MainController extends GetxController
 
     setNavBarConfig();
 
-    controller = mainTabBarView
-        ? TabController(
-            vsync: this,
-            initialIndex: selectedIndex.value,
-            length: navigationBars.length,
-          )
-        : PageController(initialPage: selectedIndex.value);
+    if (PlatformUtils.isTv) {
+      final saved = TvBrowseMemory.section;
+      final home = homeController;
+      final fallback = navigationBars[selectedIndex.value] == .home
+          ? home.tabs[home.tabController.index].name
+          : navigationBars[selectedIndex.value].name;
+      tvSection = (saved != null && tvSections.contains(saved) ? saved : fallback).obs;
+      _syncTvSection(tvSection.value);
+    } else {
+      controller = mainTabBarView
+          ? TabController(
+              vsync: this,
+              initialIndex: selectedIndex.value,
+              length: navigationBars.length,
+            )
+          : PageController(initialPage: selectedIndex.value);
+    }
 
-    hideBottomBar =
+    hideBottomBar = !PlatformUtils.isTv &&
         !useSideBar && navigationBars.length > 1 && Pref.hideBottomBar;
     if (hideBottomBar) {
       switch (barHideType) {
@@ -272,6 +292,36 @@ class MainController extends GetxController
     }
   }
 
+  // Keep the existing main/home indices available to unread counters and
+  // settings. The TV shell itself switches by ID, without page animations.
+  void _syncTvSection(String id) {
+    final tab = homeController.tabs.indexWhere((tab) => tab.name == id);
+    if (tab >= 0) homeController.tabController.index = tab;
+    final nav = tab >= 0
+        ? NavigationBarType.home
+        : id == NavigationBarType.dynamics.name
+        ? NavigationBarType.dynamics
+        : NavigationBarType.mine;
+    selectedIndex.value = navigationBars.indexOf(nav);
+  }
+
+  void selectTvSection(String id) {
+    if (!tvSections.contains(id)) return;
+    feedBack();
+    _syncTvSection(id);
+    tvSection.value = id;
+    TvBrowseMemory.selectSection(id);
+    switch (navigationBars[selectedIndex.value]) {
+      case .home:
+        checkDefaultSearch();
+        checkUnread();
+      case .dynamics:
+        setDynCount();
+      case .mine:
+        break;
+    }
+  }
+
   int? _mineIndex;
   void toMinePage() {
     _mineIndex ??= navigationBars.indexOf(NavigationBarType.mine);
@@ -287,6 +337,13 @@ class MainController extends GetxController
   }
 
   void setIndex(int value) {
+    if (PlatformUtils.isTv) {
+      final nav = navigationBars[value];
+      selectTvSection(nav == .home
+          ? homeController.tabs[homeController.tabController.index].name
+          : nav.name);
+      return;
+    }
     feedBack();
 
     final currentNav = navigationBars[value];
@@ -333,6 +390,12 @@ class MainController extends GetxController
   }
 
   bool refreshRecommendations() {
+    if (PlatformUtils.isTv &&
+        (tvSection.value != HomeTabType.rcmd.name ||
+            (TvBrowseMemory.readTab(HomeTabType.rcmd.name) ?? 'feed') != 'feed' ||
+            !Get.isRegistered<RcmdController>())) {
+      return false;
+    }
     if (navigationBars[selectedIndex.value] == NavigationBarType.home &&
         homeController.tabs[homeController.tabController.index] ==
             HomeTabType.rcmd) {
@@ -345,7 +408,7 @@ class MainController extends GetxController
   @override
   void onClose() {
     barOffset?.close();
-    controller.dispose();
+    if (!PlatformUtils.isTv) controller.dispose();
     super.onClose();
   }
 

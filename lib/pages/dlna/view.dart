@@ -10,6 +10,7 @@ import 'package:PiliPlus/utils/dlna_utils.dart';
 import 'package:PiliPlus/utils/permission_handler.dart';
 import 'package:dlna_dart/dlna.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class DLNAPage extends StatefulWidget {
@@ -93,7 +94,7 @@ class _DLNAPageState extends State<DLNAPage> {
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         title: const Text('投屏'),
         actions: [
           IconButton(

@@ -38,7 +38,7 @@ class HomeController extends GetxController
   void onInit() {
     super.onInit();
 
-    hideTopBar = !Pref.useSideBar && Pref.hideTopBar;
+    hideTopBar = !PlatformUtils.isTv && !Pref.useSideBar && Pref.hideTopBar;
     if (hideTopBar) {
       final mainCtr = Get.find<MainController>();
       switch (mainCtr.barHideType) {
@@ -65,10 +65,15 @@ class HomeController extends GetxController
 
   void setTabConfig() {
     final tabs = GStorage.setting.get(SettingBoxKey.tabBarSort) as List?;
-    if (tabs != null && (!PlatformUtils.isTv || tabs.isNotEmpty)) {
-      this.tabs = tabs.map((i) => HomeTabType.values[i]).toList();
-    } else if (PlatformUtils.isTv) {
-      this.tabs = const [
+    if (PlatformUtils.isTv) {
+      final configured = tabs
+          ?.whereType<int>()
+          .where((index) => index >= 0 && index < HomeTabType.values.length)
+          .map(HomeTabType.values.elementAt)
+          .toSet();
+      this.tabs = configured != null && configured.isNotEmpty
+          ? configured.toList(growable: false)
+          : const [
         HomeTabType.rcmd,
         HomeTabType.hot,
         HomeTabType.rank,
@@ -76,6 +81,8 @@ class HomeController extends GetxController
         HomeTabType.cinema,
         HomeTabType.live,
       ];
+    } else if (tabs != null) {
+      this.tabs = tabs.map((i) => HomeTabType.values[i]).toList();
     } else {
       this.tabs = HomeTabType.values;
     }

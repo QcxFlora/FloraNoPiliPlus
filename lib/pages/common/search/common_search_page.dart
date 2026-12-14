@@ -8,6 +8,7 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
 import 'package:PiliPlus/pages/common/search/common_search_controller.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract class CommonSearchPageState<S extends StatefulWidget, R, T>
@@ -55,7 +56,7 @@ abstract class CommonSearchPageState<S extends StatefulWidget, R, T>
   }
 
   PreferredSizeWidget _buildBar(bool multiSelect) {
-    final AppBar bar = AppBar(
+    final AppBar bar = FloraAppBar(
       actions: [
         IconButton(
           tooltip: '搜索',

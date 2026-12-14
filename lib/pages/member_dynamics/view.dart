@@ -10,6 +10,7 @@ import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/utils/waterfall.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MemberDynamicsPage extends StatefulWidget {
@@ -46,7 +47,7 @@ class _MemberDynamicsPageState extends State<MemberDynamicsPage>
     final padding = MediaQuery.viewPaddingOf(context);
     return widget.mid == null
         ? SimpleScaffold(
-            appBar: AppBar(title: const Text('我的动态')),
+            appBar: FloraAppBar(title: const Text('我的动态')),
             body: Padding(
               padding: EdgeInsets.only(
                 left: padding.left,

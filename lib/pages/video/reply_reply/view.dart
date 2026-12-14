@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:PiliPlus/common/skeleton/video_reply.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -67,7 +68,7 @@ class VideoReplyReplyPanel extends CommonSlidePage {
         'enterUri': ?uri?.toString(), // save panel
       },
       () => SimpleScaffold(
-        appBar: AppBar(
+        appBar: FloraAppBar(
           title: const Text('评论详情'),
           actions: [
             IconButton(

@@ -14,12 +14,14 @@ class TvAccountAvatar extends StatelessWidget {
     return ClipOval(
       child: SizedBox.square(
         dimension: size,
-        child: url.isEmpty
+        child: face == null
             ? Image.asset(
                 'assets/images/flora_guest_avatar.jpg',
                 fit: BoxFit.cover,
                 excludeFromSemantics: true,
               )
+            : url.isEmpty
+            ? _placeholder(context)
             : Image.network(
                 url,
                 fit: BoxFit.cover,

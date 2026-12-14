@@ -114,7 +114,10 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
       padding: const .symmetric(horizontal: 14, vertical: 13),
       child: Row(
         children: [
-          if (isFullScreen || plPlayerController.isDesktopPip)
+          // TV 不画屏幕返回键：Back 先退全屏/桌面小窗（live_room/view.dart
+          // 的 popScope canPop=false + onPopInvokedWithResult），屏上箭头冗余。
+          if ((isFullScreen || plPlayerController.isDesktopPip) &&
+              !PlatformUtils.isTv)
             ComBtn(
               height: btnHeight,
               tooltip: '返回',

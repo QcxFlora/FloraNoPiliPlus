@@ -20,6 +20,7 @@ import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:easy_debounce/easy_throttle.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MainReplyPage extends StatefulWidget {
@@ -66,7 +67,7 @@ class _MainReplyPageState extends State<MainReplyPage>
   @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
-      appBar: AppBar(title: const Text('查看评论')),
+      appBar: FloraAppBar(title: const Text('查看评论')),
       body: fabAnimWrapper(
         child: refreshIndicator(
           onRefresh: controller.onRefresh,
@@ -201,7 +202,7 @@ class _MainReplyPageState extends State<MainReplyPage>
   void replyReply(ReplyInfo replyItem, int? id) {
     Get.to(
       SimpleScaffold(
-        appBar: AppBar(
+        appBar: FloraAppBar(
           title: const Text('评论详情'),
           shape: Border(
             bottom: BorderSide(

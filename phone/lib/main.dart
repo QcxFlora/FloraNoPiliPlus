@@ -1,22 +1,14 @@
 // Flora 手机配对端（独立工程）
 //
-// 只做三件事：配对、下发代理配置、下发备份配置。不播放、不加载播放器插件，
-// 因此包体小、启动快，也不会被电视端的原生库拖累。
-//
-// 与电视端共享的只有协议常量（下面 PairingProtocol），字段名必须和服务端一致。
+import 'dart:async';
 
-import 'package:fluent_ui/fluent_ui.dart';
 import 'package:dio/dio.dart';
-
-/// 协议常量：与电视端 `lib/services/pairing/pairing_protocol.dart` 保持一致
-abstract final class PairingProtocol {
-  static const int defaultPort = 8765;
-  static const String pair = '/pair';
-  static const String status = '/status';
-  static const String proxy = '/config/proxy';
-  static const String backup = '/config/backup';
-  static const String unpair = '/unpair';
-}
+import 'package:flora_phone/pairing_protocol.dart';
+import 'package:flora_phone/scan_page.dart';
+import 'package:flora_phone/video_page.dart';
+import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/services.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -40,7 +32,10 @@ void main() {
 }
 
 class PhoneApp extends StatelessWidget {
-  const PhoneApp({super.key});
+  const PhoneApp({super.key, this.initialIndex = 0, this.fontFamily});
+
+  final int initialIndex;
+  final String? fontFamily;
 
   @override
   Widget build(BuildContext context) {
@@ -50,21 +45,24 @@ class PhoneApp extends StatelessWidget {
       theme: FluentThemeData(
         accentColor: Colors.blue,
         brightness: Brightness.dark,
+        fontFamily: fontFamily,
       ),
-      home: const PhoneHome(),
+      home: PhoneHome(initialIndex: initialIndex),
     );
   }
 }
 
 class PhoneHome extends StatefulWidget {
-  const PhoneHome({super.key});
+  const PhoneHome({super.key, this.initialIndex = 0});
+
+  final int initialIndex;
 
   @override
   State<PhoneHome> createState() => _PhoneHomeState();
 }
 
 class _PhoneHomeState extends State<PhoneHome> {
-  int _index = 0;
+  late int _index = widget.initialIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +79,7 @@ class _PhoneHomeState extends State<PhoneHome> {
           PaneItem(
             icon: const Icon(FluentIcons.link),
             title: const Text('配对'),
-            body: const _PairPage(),
+            body: _PairPage(active: _index == 0),
           ),
           PaneItem(
             icon: const Icon(FluentIcons.globe),
@@ -103,6 +101,7 @@ class _PhoneHomeState extends State<PhoneHome> {
 
 abstract final class Session {
   static PhoneClient? client;
+  static String? tvName;
   static bool get paired => client?.hasToken == true;
 }
 
@@ -113,16 +112,21 @@ class PhoneClient {
   final int port;
   String? _token;
 
-  bool get hasToken => (_token ?? '').isNotEmpty;
+  bool get hasToken => _token?.isNotEmpty == true;
+
+  Future<void> keepConnection() => _connection.invokeMethod<void>('start', {
+    'host': ip,
+    'port': port,
+    'token': _token,
+  });
 
   Dio get _dio => Dio(
     BaseOptions(
       baseUrl: 'http://$ip:$port',
+      followRedirects: false,
       connectTimeout: const Duration(seconds: 6),
       receiveTimeout: const Duration(seconds: 8),
-      headers: {
-        if (hasToken) 'Authorization': 'Bearer $_token',
-      },
+      headers: {if (hasToken) 'Authorization': 'Bearer $_token'},
     ),
   );
 
@@ -144,16 +148,20 @@ class PhoneClient {
     );
   }
 
-  Future<void> pushBackup(
-    String url,
-    String user,
-    String pass,
-    bool auto,
-  ) async {
-    await _dio.post<Map<String, dynamic>>(
-      PairingProtocol.backup,
-      data: {'url': url, 'user': user, 'pass': pass, 'auto': auto},
-    );
+  Future<void> runBackup(String url, String user, String pass) async {
+    final client = _dio;
+    try {
+      final response = await client.post<Map<String, dynamic>>(
+        PairingProtocol.backupRun,
+        data: {'url': url, 'user': user, 'pass': pass},
+        options: Options(receiveTimeout: const Duration(seconds: 60)),
+      );
+      if (response.data?['ok'] != true) {
+        throw const PhoneException('设备未确认备份完成，请检查设备版本和 WebDAV 配置。');
+      }
+    } finally {
+      client.close();
+    }
   }
 }
 
@@ -171,14 +179,17 @@ String describeError(Object e) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
-        return '连接超时，确认手机和电视在同一个 WiFi';
+        return '连接超时，请确认手机和电视在同一局域网，并保持电视配对页打开。';
       case DioExceptionType.connectionError:
-        return '连不上电视，检查 IP 和端口';
+        return '连不上电视，请确认在同一局域网，并在电视上刷新二维码后重试。';
       case DioExceptionType.badResponse:
         final code = e.response?.statusCode;
-        if (code == 401) return '配对已失效，请重新配对';
-        if (code == 403) return '配对码无效或已过期';
-        return '电视返回错误（HTTP $code）';
+        if (code == 401) return '配对已失效，请重新扫码。';
+        if (code == 403) return '二维码无效或已过期，请在电视上刷新二维码后重试。';
+        if (code == 400) return '请检查 WebDAV 地址。';
+        if (code == 409) return '设备正在处理，请稍后重试。';
+        if (code == 502) return '备份失败，请检查 WebDAV 配置和设备网络。';
+        return '设备返回错误（HTTP $code）';
       default:
         return '请求失败：${e.message}';
     }
@@ -188,49 +199,213 @@ String describeError(Object e) {
 
 // ---------------- 页面 ----------------
 
+const _connection = MethodChannel('flora.phone/connection');
+
 class _PairPage extends StatefulWidget {
-  const _PairPage();
+  const _PairPage({required this.active});
+
+  final bool active;
 
   @override
   State<_PairPage> createState() => _PairPageState();
 }
 
-class _PairPageState extends State<_PairPage> {
-  final _ip = TextEditingController();
-  final _port = TextEditingController(text: '${PairingProtocol.defaultPort}');
-  final _code = TextEditingController();
-  String _status = '未配对';
+class _PairPageState extends State<_PairPage> with WidgetsBindingObserver {
+  String? _status;
+  String? _connectionError;
+  var _snapshot = const _KeepAliveSnapshot();
+  bool _resumed =
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   bool _busy = false;
+  bool _connectionBusy = false;
+  bool _refreshing = false;
+  int _connectionRevision = 0;
+  Timer? _statusTimer;
+
+  bool get _keeping => _snapshot.active;
+
+  bool get _showSurface =>
+      _snapshot.playback == 'playing' &&
+      _resumed &&
+      widget.active &&
+      defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _updateStatusTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PairPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) _updateStatusTimer();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
+    setState(() => _resumed = state == AppLifecycleState.resumed);
+    _updateStatusTimer();
+  }
+
+  void _updateStatusTimer() {
+    _statusTimer?.cancel();
+    if (!widget.active || !_resumed) {
+      return;
+    }
+    unawaited(_refreshStatus());
+    _statusTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => _refreshStatus(),
+    );
+  }
+
+  Future<void> _refreshStatus() async {
+    if (!mounted ||
+        !widget.active ||
+        !_resumed ||
+        _busy ||
+        _connectionBusy ||
+        _refreshing) {
+      return;
+    }
+    _refreshing = true;
+    final revision = _connectionRevision;
+    final session = Session.client;
+    try {
+      final raw = await _connection.invokeMethod<Object?>('status');
+      final snapshot = _KeepAliveSnapshot.fromMessage(raw);
+      if (!mounted ||
+          !widget.active ||
+          !_resumed ||
+          _connectionBusy ||
+          _busy ||
+          revision != _connectionRevision ||
+          session != Session.client) {
+        return;
+      }
+      setState(() {
+        _snapshot = snapshot;
+        if (snapshot.connection == 'unpaired') {
+          Session.client = null;
+          Session.tvName = null;
+        }
+      });
+    } on MissingPluginException {
+      // Render tests and unsupported hosts can still use the rest of the page.
+    } on PlatformException {
+      // Preserve the last received status on a failed status check.
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  Future<void> _toggleConnection() async {
+    if (_busy || _connectionBusy) return;
+    final client = Session.client;
+    final stop = _keeping;
+    if (!stop && client?.hasToken != true) return;
+    _connectionRevision++;
+    setState(() {
+      _connectionBusy = true;
+      _connectionError = null;
+    });
+    try {
+      if (stop) {
+        await _connection.invokeMethod<void>('stop');
+      } else {
+        await client!.keepConnection();
+      }
+      if (mounted) {
+        setState(
+          () => _snapshot = stop
+              ? const _KeepAliveSnapshot()
+              : const _KeepAliveSnapshot(
+                  connection: 'checking',
+                  playback: 'loading',
+                ),
+        );
+      }
+    } on MissingPluginException {
+      if (mounted) setState(() => _connectionError = '连接保活需要 Android 手机。');
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _connectionError = switch (error.code) {
+          'notification_permission_denied' => '请在系统设置允许 Flora 配对发送通知。',
+          _ => '连接保活未能切换，请重试。',
+        };
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _connectionBusy = false);
+        unawaited(_refreshStatus());
+      }
+    }
+  }
+
+  Future<void> _toggleMute() async {
+    if (_connectionBusy || _snapshot.playback != 'playing') return;
+    final muted = !_snapshot.muted;
+    _connectionRevision++;
+    setState(() {
+      _connectionBusy = true;
+      _connectionError = null;
+    });
+    var applied = false;
+    try {
+      applied = await _connection.invokeMethod<bool>('setMuted', muted) == true;
+    } on PlatformException {
+      // Let the status refresh settle any concurrent service shutdown.
+    } on MissingPluginException {
+      // Non-Android widgets can still render the rest of the UI.
+    }
+    if (!mounted) return;
+    setState(() {
+      _connectionBusy = false;
+      _connectionError = applied ? null : '未能切换静音，请重试。';
+    });
+    unawaited(_refreshStatus());
+  }
 
   @override
   void dispose() {
-    _ip.dispose();
-    _port.dispose();
-    _code.dispose();
+    _statusTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  Future<void> _pair() async {
-    final ip = _ip.text.trim();
-    final port = int.tryParse(_port.text.trim());
-    final code = _code.text.trim();
-    if (ip.isEmpty || port == null || code.length != 6) {
-      setState(() => _status = '请填写电视 IP、端口和 6 位配对码');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _status = '正在配对…';
-    });
+  Future<void> _scanAndPair() async {
+    if (_busy || _connectionBusy || _keeping) return;
+    setState(() => _busy = true);
     try {
-      final client = PhoneClient(ip: ip, port: port);
-      final tv = await client.pair(code);
+      final target = await Navigator.of(context).push<PairingTarget>(
+        FluentPageRoute<PairingTarget>(builder: (_) => const ScanPage()),
+      );
+      if (!mounted || target == null) return;
+      setState(() => _status = '正在连接电视…');
+      final client = PhoneClient(ip: target.ip, port: target.port);
+      final tv = await client.pair(target.code);
+      _connectionRevision++;
+      try {
+        // Reset any expired connection status before exposing the new pairing.
+        await _connection.invokeMethod<void>('stop');
+      } on MissingPluginException {
+        // The rest of the pairing flow can run without the Android service.
+      }
       Session.client = client;
-      if (!mounted) return;
-      setState(() => _status = '已配对：$tv（$ip:$port）');
+      Session.tvName = tv;
+      if (mounted) {
+        setState(() {
+          _status = null;
+          _connectionError = null;
+          _snapshot = const _KeepAliveSnapshot();
+        });
+      }
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _status = describeError(e));
+      if (mounted) setState(() => _status = describeError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -238,25 +413,115 @@ class _PairPageState extends State<_PairPage> {
 
   @override
   Widget build(BuildContext context) {
+    final typography = FluentTheme.of(context).typography;
+    final connectionText = switch ((_snapshot.connection, _snapshot.playback)) {
+      ('unpaired', _) => '配对已失效，请重新扫码',
+      ('unreachable', _) => '配对设备暂不可达',
+      (_, 'loading') => '正在解析并加载视频…',
+      (_, 'playing') => '正在播放并保持连接',
+      (_, 'ended') => '视频播完，保活已停止',
+      _ => Session.paired ? '未开启' : '扫码配对后可开启',
+    };
+    final error = _connectionError ?? _snapshot.message;
     return Section(
       title: '配对你的电视',
-      subtitle: '电视端打开「设置 → 手机配对」，屏幕上会显示 IP、端口和 6 位配对码。',
+      subtitle: '手机和电视或电脑连到同一局域网，再扫描「设置 → 手机配对」页的二维码。',
       children: [
-        TextBox(controller: _ip, placeholder: '电视 IP，例如 192.168.1.23'),
+        Text(_status ?? (Session.paired ? '已配对：${Session.tvName}' : '未配对')),
         const SizedBox(height: 10),
-        TextBox(controller: _port, placeholder: '端口，默认 8765'),
-        const SizedBox(height: 10),
-        TextBox(controller: _code, placeholder: '6 位配对码'),
-        const SizedBox(height: 16),
-        FilledButton(
-          onPressed: _busy ? null : _pair,
-          child: Text(_busy ? '配对中…' : '配对'),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton(
+            onPressed: _busy || _connectionBusy || _keeping
+                ? null
+                : _scanAndPair,
+            child: const Text('扫码配对'),
+          ),
         ),
+        const SizedBox(height: 22),
+        const Divider(),
         const SizedBox(height: 14),
-        Text('状态：$_status'),
+        Text('连接保活', style: typography.subtitle),
+        const SizedBox(height: 5),
+        Text(connectionText, style: typography.bodyStrong),
+        const SizedBox(height: 8),
+        Text(
+          '请保持电视或电脑的配对页打开。',
+          style: typography.caption,
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton(
+              onPressed:
+                  !_busy && !_connectionBusy && (_keeping || Session.paired)
+                  ? _toggleConnection
+                  : null,
+              child: Text(_keeping ? '停止保活' : '开启保活'),
+            ),
+            if (_snapshot.playback == 'playing')
+              Button(
+                onPressed: _connectionBusy ? null : _toggleMute,
+                child: Text(_snapshot.muted ? '取消静音' : '静音'),
+              ),
+          ],
+        ),
+        if (error != null) ...[
+          const SizedBox(height: 8),
+          Text(error, style: typography.caption),
+        ],
+        const SizedBox(height: 16),
+        KeepAliveVideo(showSurface: _showSurface),
+        const SizedBox(height: 8),
+        Text('《白热》 · 保活视频', style: typography.bodyStrong),
+        const SizedBox(height: 6),
+        Text(
+          '开启后，电脑或电视用当前 B 站账号解析《白热》链接。息屏时，Android 前台媒体服务继续在线播放，让配对连接在后台运行。保活期间默认静音循环播放，可在这里或系统通知中停止。',
+          style: typography.caption,
+        ),
       ],
     );
   }
+}
+
+class _KeepAliveSnapshot {
+  const _KeepAliveSnapshot({
+    this.connection = 'off',
+    this.playback = 'idle',
+    this.muted = true,
+    this.issue,
+  });
+
+  factory _KeepAliveSnapshot.fromMessage(Object? message) {
+    if (message is! Map) return const _KeepAliveSnapshot();
+    return _KeepAliveSnapshot(
+      connection: message['connection'] as String? ?? 'off',
+      playback: message['playback'] as String? ?? 'idle',
+      muted: message['muted'] != false,
+      issue: message['issue'] as String?,
+    );
+  }
+
+  final String connection;
+  final String playback;
+  final bool muted;
+  final String? issue;
+
+  bool get active => playback == 'loading' || playback == 'playing';
+
+  String? get message => switch (issue) {
+    'no_login' => '请先在电脑或电视上扫码登录 B 站。',
+    'no_stream' => 'B 站没有返回可在线播放的单段视频，请稍后再试。',
+    'update_tv' => '请更新配对设备上的 Flora 后再试。',
+    'tv_unreachable' => '连不上配对设备，请检查局域网并打开配对页。',
+    'busy' => '配对设备正在解析，请稍后再试。',
+    'playback_failed' => '播放失败，保活已停止。请检查网络后重试。',
+    'start_failed' => '无法启动前台服务，请检查通知权限后重试。',
+    'resolve_failed' => '未能解析《白热》的播放地址，请稍后重试。',
+    _ => null,
+  };
 }
 
 class _ProxyPage extends StatefulWidget {
@@ -322,10 +587,7 @@ class _ProxyPageState extends State<_ProxyPage> {
         ),
         const SizedBox(height: 16),
         FilledButton(onPressed: _push, child: const Text('下发到电视')),
-        if (_status.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Text(_status),
-        ],
+        if (_status.isNotEmpty) ...[const SizedBox(height: 12), Text(_status)],
       ],
     );
   }
@@ -342,7 +604,7 @@ class _BackupPageState extends State<_BackupPage> {
   final _url = TextEditingController();
   final _user = TextEditingController();
   final _pass = TextEditingController();
-  bool _auto = false;
+  bool _backingUp = false;
   String _status = '';
 
   @override
@@ -353,25 +615,37 @@ class _BackupPageState extends State<_BackupPage> {
     super.dispose();
   }
 
-  Future<void> _push() async {
+  Future<void> _backup() async {
+    if (_backingUp) return;
     final client = Session.client;
     if (client == null) {
       setState(() => _status = '请先完成配对');
       return;
     }
-    setState(() => _status = '下发中…');
+    final address = _url.text.trim();
+    final uri = Uri.tryParse(address);
+    if (uri == null ||
+        !{'https', 'http'}.contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasFragment ||
+        uri.hasQuery) {
+      setState(() => _status = '请填写有效的 WebDAV 地址');
+      return;
+    }
+    setState(() {
+      _backingUp = true;
+      _status = '设备正在备份…';
+    });
     try {
-      await client.pushBackup(
-        _url.text.trim(),
-        _user.text.trim(),
-        _pass.text,
-        _auto,
-      );
+      await client.runBackup(address, _user.text.trim(), _pass.text);
       if (!mounted) return;
-      setState(() => _status = '已下发到电视');
+      setState(() => _status = '已备份到 WebDAV');
     } catch (e) {
       if (!mounted) return;
       setState(() => _status = describeError(e));
+    } finally {
+      if (mounted) setState(() => _backingUp = false);
     }
   }
 
@@ -379,7 +653,7 @@ class _BackupPageState extends State<_BackupPage> {
   Widget build(BuildContext context) {
     return Section(
       title: '备份设置',
-      subtitle: '电视端备份文件名为 floranopiliplus_*，与原版 PiliPlus 不会互相覆盖。',
+      subtitle: '在手机填写 WebDAV，点击立即备份。配对设备会将设置上传到 WebDAV。',
       children: [
         TextBox(
           controller: _url,
@@ -390,21 +664,11 @@ class _BackupPageState extends State<_BackupPage> {
         const SizedBox(height: 10),
         TextBox(controller: _pass, placeholder: '密码', obscureText: true),
         const SizedBox(height: 16),
-        Row(
-          children: [
-            const Expanded(child: Text('自动备份')),
-            ToggleSwitch(
-              checked: _auto,
-              onChanged: (v) => setState(() => _auto = v),
-            ),
-          ],
+        FilledButton(
+          onPressed: _backingUp ? null : _backup,
+          child: const Text('立即备份'),
         ),
-        const SizedBox(height: 16),
-        FilledButton(onPressed: _push, child: const Text('下发到电视')),
-        if (_status.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Text(_status),
-        ],
+        if (_status.isNotEmpty) ...[const SizedBox(height: 12), Text(_status)],
       ],
     );
   }
@@ -424,7 +688,7 @@ class Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return ColoredBox(
       color: const Color(0xFF202020),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

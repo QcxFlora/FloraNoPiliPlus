@@ -1684,22 +1684,26 @@ class HeaderControlState extends State<HeaderControl>
             left: Row(
               mainAxisSize: .min,
               children: [
-                SizedBox(
-                  width: btnWidth,
-                  height: btnHeight,
-                  child: IconButton(
-                    tooltip: '返回',
-                    style: btnStyle,
-                    icon: const Icon(
-                      FontAwesomeIcons.arrowLeft,
-                      size: 15,
-                      color: Colors.white,
+                // 电视端不出现屏幕返回箭头：Back 走遥控器（全屏时先缩退），
+                // 详情页退出仍由 onPopInvokedWithResult / TvPlayerControls 负责。
+                if (!PlatformUtils.isTv)
+                  SizedBox(
+                    width: btnWidth,
+                    height: btnHeight,
+                    child: IconButton(
+                      tooltip: '返回',
+                      style: btnStyle,
+                      icon: const Icon(
+                        FontAwesomeIcons.arrowLeft,
+                        size: 15,
+                        color: Colors.white,
+                      ),
+                      onPressed: () => plPlayerController
+                          .onPopInvokedWithResult(false, null),
                     ),
-                    onPressed: () =>
-                        plPlayerController.onPopInvokedWithResult(false, null),
                   ),
-                ),
-                if (!plPlayerController.isDesktopPip &&
+                if (!PlatformUtils.isTv &&
+                    !plPlayerController.isDesktopPip &&
                     (!isFullScreen || !isPortrait))
                   SizedBox(
                     width: btnWidth,

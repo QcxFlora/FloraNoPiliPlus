@@ -14,6 +14,13 @@ abstract final class ThemeUtils {
 
   static late ThemeMode themeMode;
 
+  /// 电视端共享弹层：平面直角 + 1px 细线。
+  static RoundedRectangleBorder _tvShape(ColorScheme scheme) =>
+      RoundedRectangleBorder(
+        borderRadius: BorderRadius.zero,
+        side: BorderSide(color: scheme.outlineVariant, width: 1),
+      );
+
   static ThemeData get theme {
     if (themeMode == .dark ||
         (themeMode == .system &&
@@ -30,11 +37,11 @@ abstract final class ThemeUtils {
 
   static ThemeData getThemeData({
     required ColorScheme colorScheme,
-    required bool isDynamic,
-    bool isDark = false,
   }) {
+    final isDark = colorScheme.brightness == Brightness.dark;
     final fontWeight = Pref.appFontWeight;
-    final fontFamily = FontUtils.fontFamily;
+    // 电视端（含桌面 TV 测试模式）默认落自带 OpenHarmony 字体；用户选过就用选的
+    final fontFamily = FontUtils.effectiveFontFamily;
 
     TextTheme? textTheme;
     if (fontWeight != .normal) {
@@ -58,58 +65,71 @@ abstract final class ThemeUtils {
       );
     }
 
+    const isTv = PlatformUtils.isTv;
+    final scheme = colorScheme;
+    const tvButtonShape = isTv
+        ? WidgetStatePropertyAll<OutlinedBorder>(
+            RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+          )
+        : null;
+    const tvButtonElevation = isTv ? WidgetStatePropertyAll<double>(0.0) : null;
+
     final theme = ThemeData(
       useMaterial3: true,
-      colorScheme: colorScheme,
+      colorScheme: scheme,
       fontFamily: fontFamily,
       textTheme: textTheme,
       // 电视端：焦点必须一眼可见；同时关掉水波纹，低端盒子少一层合成
-      focusColor: PlatformUtils.isTv
-          ? colorScheme.primary.withValues(alpha: 0.18)
-          : null,
-      highlightColor: PlatformUtils.isTv ? Colors.transparent : null,
-      splashFactory: PlatformUtils.isTv ? NoSplash.splashFactory : null,
+      focusColor: isTv ? scheme.primary.withValues(alpha: 0.18) : null,
+      highlightColor: isTv ? Colors.transparent : null,
+      splashFactory: isTv ? NoSplash.splashFactory : null,
       appBarTheme: AppBarTheme(
         elevation: 0,
         titleSpacing: 0,
         centerTitle: false,
         scrolledUnderElevation: 0,
-        backgroundColor: colorScheme.surface,
+        backgroundColor: scheme.surface,
         titleTextStyle: TextStyle(
           fontSize: 16,
           fontWeight: fontWeight,
           fontFamily: fontFamily,
-          color: colorScheme.onSurface,
+          color: scheme.onSurface,
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        surfaceTintColor: isDark ? colorScheme.surfaceContainerHighest : null,
+        surfaceTintColor: isDark ? scheme.surfaceContainerHighest : null,
       ),
       snackBarTheme: SnackBarThemeData(
         elevation: 20,
-        actionTextColor: colorScheme.primary,
-        closeIconColor: colorScheme.secondary,
-        backgroundColor: colorScheme.secondaryContainer,
+        actionTextColor: scheme.primary,
+        closeIconColor: scheme.secondary,
+        backgroundColor: scheme.secondaryContainer,
         contentTextStyle: TextStyle(
           fontFamily: fontFamily,
           fontWeight: fontWeight,
-          color: colorScheme.onSecondaryContainer,
+          color: scheme.onSecondaryContainer,
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        surfaceTintColor: isDark ? colorScheme.surfaceContainerHighest : null,
+        color: isTv ? scheme.surfaceContainerLow : null,
+        elevation: isTv ? 0 : null,
+        shadowColor: isTv ? Colors.transparent : null,
+        surfaceTintColor: isTv
+            ? Colors.transparent
+            : (isDark ? scheme.surfaceContainerHighest : null),
+        shape: isTv ? _tvShape(scheme) : null,
       ),
       cardTheme: CardThemeData(
         elevation: 1,
         margin: EdgeInsets.zero,
         shadowColor: Colors.transparent,
-        surfaceTintColor: isDark ? colorScheme.onSurfaceVariant : null,
+        surfaceTintColor: isDark ? scheme.onSurfaceVariant : null,
       ),
       progressIndicatorTheme: isDark
           ? ProgressIndicatorThemeData(
               // ignore: deprecated_member_use
               year2023: false,
-              refreshBackgroundColor: colorScheme.onInverseSurface,
+              refreshBackgroundColor: scheme.onInverseSurface,
             )
           // ignore: deprecated_member_use
           : const ProgressIndicatorThemeData(year2023: false),
@@ -118,16 +138,27 @@ abstract final class ThemeUtils {
           fontSize: 18,
           fontWeight: fontWeight,
           fontFamily: fontFamily,
-          color: colorScheme.onSurface,
+          color: scheme.onSurface,
         ),
-        backgroundColor: colorScheme.surface,
+        backgroundColor: isTv ? scheme.surfaceContainerLow : scheme.surface,
+        elevation: isTv ? 0 : null,
+        shadowColor: isTv ? Colors.transparent : null,
+        surfaceTintColor: isTv ? Colors.transparent : null,
+        shape: isTv ? _tvShape(scheme) : null,
         constraints: const BoxConstraints(minWidth: 280, maxWidth: 420),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: colorScheme.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: Style.bottomSheetRadius,
-        ),
+        backgroundColor: isTv ? scheme.surfaceContainerLow : scheme.surface,
+        modalBackgroundColor: isTv ? scheme.surfaceContainerLow : null,
+        elevation: isTv ? 0 : null,
+        modalElevation: isTv ? 0 : null,
+        shadowColor: isTv ? Colors.transparent : null,
+        surfaceTintColor: isTv ? Colors.transparent : null,
+        shape: isTv
+            ? _tvShape(scheme)
+            : const RoundedRectangleBorder(
+                borderRadius: Style.bottomSheetRadius,
+              ),
       ),
       // ignore: deprecated_member_use
       sliderTheme: const SliderThemeData(year2023: false),
@@ -144,7 +175,7 @@ abstract final class ThemeUtils {
         ),
       ),
       cupertinoOverrideTheme: CupertinoThemeData(
-        selectionHandleColor: colorScheme.primary,
+        selectionHandleColor: scheme.primary,
       ),
       switchTheme: const SwitchThemeData(
         padding: .zero,
@@ -161,11 +192,39 @@ abstract final class ThemeUtils {
         collapsedShape: Border(),
       ),
       listTileTheme: const ListTileThemeData(controlAffinity: .leading),
-      filledButtonTheme: const FilledButtonThemeData(
+      filledButtonTheme: FilledButtonThemeData(
         style: ButtonStyle(
-          shadowColor: WidgetStatePropertyAll(Colors.transparent),
+          shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+          shape: tvButtonShape,
+          elevation: tvButtonElevation,
         ),
       ),
+      elevatedButtonTheme: isTv
+          ? ElevatedButtonThemeData(
+              style: ButtonStyle(
+                shape: tvButtonShape,
+                elevation: tvButtonElevation,
+                shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+                surfaceTintColor: const WidgetStatePropertyAll(
+                  Colors.transparent,
+                ),
+              ),
+            )
+          : null,
+      outlinedButtonTheme: isTv
+          ? OutlinedButtonThemeData(
+              style: ButtonStyle(
+                shape: tvButtonShape,
+                elevation: tvButtonElevation,
+              ),
+            )
+          : null,
+      textButtonTheme: isTv
+          ? TextButtonThemeData(style: ButtonStyle(shape: tvButtonShape))
+          : null,
+      iconButtonTheme: isTv
+          ? IconButtonThemeData(style: ButtonStyle(shape: tvButtonShape))
+          : null,
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.android: ZoomPageTransitionsBuilder(),

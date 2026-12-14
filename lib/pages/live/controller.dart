@@ -15,6 +15,18 @@ import 'package:get/get.dart';
 
 class LiveController extends CommonListController
     with AccountMixin, RefreshImplMixin {
+  LiveController({String? initialTvArea}) : _initialTvArea = initialTvArea;
+
+  String? _initialTvArea;
+  static const tvRecommended = 'feed';
+
+  static String? tvAreaId(CardLiveItem item) {
+    final area = item.areaV2Id;
+    final parent = item.areaV2ParentId;
+    if (area == null && parent == null) return null;
+    return 'area:${parent ?? 0}:${area ?? 0}';
+  }
+
   @override
   void onInit() {
     super.onInit();
@@ -82,17 +94,32 @@ class LiveController extends CommonListController
   }
 
   @override
-  Future<LoadingState> customGetData() {
-    if (areaIndex.value != 0) {
-      return LiveHttp.liveSecondList(
-        pn: page,
-        areaId: areaId,
-        parentAreaId: parentAreaId,
-        sortType: sortType,
-      );
+  Future<LoadingState> customGetData() async {
+    if (areaIndex.value != 0) return _fetchArea();
+    final res = await LiveHttp.liveFeedIndex(pn: page);
+    final saved = _initialTvArea;
+    if (saved == null || saved == tvRecommended ||
+        res is! Success<LiveIndexData>) {
+      return res;
     }
-    return LiveHttp.liveFeedIndex(pn: page);
+    // Restore only from the actual API list (whose order can change).
+    final data = res.response;
+    final areas = data.areaItem?.cardData?.areaEntranceV3?.list;
+    if (areas == null) return res;
+    _initialTvArea = null;
+    final index = areas.indexWhere((area) => tvAreaId(area) == saved);
+    if (index < 0) return res;
+    topState.value = Pair(first: data.followItem, second: data.areaItem);
+    _setArea(index + 1, areas[index]);
+    return _fetchArea();
   }
+
+  Future<LoadingState> _fetchArea() => LiveHttp.liveSecondList(
+    pn: page,
+    areaId: areaId,
+    parentAreaId: parentAreaId,
+    sortType: sortType,
+  );
 
   @override
   Future<void> onRefresh() {
@@ -122,21 +149,22 @@ class LiveController extends CommonListController
     }
   }
 
-  void onSelectArea(int index, CardLiveItem? cardLiveItem) {
-    if (isLoading) {
-      return; // areaIndex conflict
-    }
-    if (index == areaIndex.value) {
-      return;
-    }
+  void onSelectArea(int index, CardLiveItem? cardLiveItem, {bool fromTv = false}) {
+    if (isLoading && index != areaIndex.value) return;
+    if (fromTv) _initialTvArea = null;
+    if (index == areaIndex.value) return;
+    _setArea(index, cardLiveItem);
+    if (fromTv) loadingState.value = LoadingState.loading();
+    _onSelectAreaTag();
+  }
+
+  void _setArea(int index, CardLiveItem? item) {
     tagIndex.value = 0;
     newTags = null;
     sortType = null;
+    areaId = item?.areaV2Id;
+    parentAreaId = item?.areaV2ParentId;
     areaIndex.value = index;
-    areaId = cardLiveItem?.areaV2Id;
-    parentAreaId = cardLiveItem?.areaV2ParentId;
-
-    _onSelectAreaTag();
   }
 
   void onSelectTag(int index, String? sortType) {

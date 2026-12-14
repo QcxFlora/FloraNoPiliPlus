@@ -17,6 +17,7 @@ import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
 class SearchTrendingPage extends StatefulWidget {
@@ -87,7 +88,7 @@ class _SearchTrendingPageState extends State<SearchTrendingPage> {
               () {
                 final scrollRatio = _scrollRatio.value;
                 final flag = maxWidth > width || scrollRatio >= 0.5;
-                return AppBar(
+                return FloraAppBar(
                   title: Opacity(
                     opacity: scrollRatio,
                     child: Text(

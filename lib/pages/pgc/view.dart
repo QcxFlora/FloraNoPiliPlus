@@ -23,6 +23,7 @@ import 'package:PiliPlus/pages/pgc_index/view.dart';
 import 'package:PiliPlus/pages/pgc_index/widgets/pgc_card_v_pgc_index.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class PgcPage extends StatefulWidget {
@@ -38,14 +39,19 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
   // Matches the existing cinema index route's titles and indexType values.
   static const _cinemaTabs = ['全部', '电影', '电视剧', '纪录片', '综艺'];
   static const _cinemaTypes = [102, 2, 5, 3, 7];
+  static const _cinemaTabIds = [
+    'all', 'movie', 'television', 'documentary', 'variety',
+  ];
+  static const _bangumiTabIds = ['feed', 'timeline'];
   static int _nextControllerTag = 0;
 
   late final PgcController controller;
   String? _tvTag;
   bool _hasController = false;
   int _selected = 0;
-  bool _visitedTimeline = false;
   final _cinemaControllers = <int, PgcIndexController>{};
+  bool _refreshingRcmd = false;
+  final _cinemaRefreshing = <int>{};
 
   bool get _isBangumi => widget.tabType == HomeTabType.bangumi;
 
@@ -53,7 +59,8 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_hasController) return;
-    if (TvBrowseScope.maybeOf(context) != null) {
+    final scope = TvBrowseScope.maybeOf(context);
+    if (scope != null) {
       _tvTag = 'pgc-tv-${_nextControllerTag++}';
     }
     controller = Get.put(
@@ -61,7 +68,14 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
       tag: _tvTag ?? widget.tabType.name,
     );
     _hasController = true;
+    if (scope != null) _setSelection(scope.initialTabIndex(_tabIds));
   }
+
+  List<String> get _tabIds => !_isBangumi
+      ? _cinemaTabIds
+      : controller.showPgcTimeline
+      ? _bangumiTabIds
+      : const ['feed'];
 
   @override
   void dispose() {
@@ -78,22 +92,79 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
   bool get wantKeepAlive => true;
 
   void _selectTab(int index) {
-    if (_selected == index) return;
-    setState(() {
-      _selected = index;
-      if (_isBangumi) {
-        _visitedTimeline = true;
-      } else if (index > 0) {
-        // Do not reuse the numeric GetX tags owned by the standalone index.
-        _cinemaControllers.putIfAbsent(
-          index,
-          () => Get.put(
-            PgcIndexController(_cinemaTypes[index]),
-            tag: '$_tvTag-$index',
-          ),
-        );
-      }
-    });
+    if (_selected != index) setState(() => _setSelection(index));
+  }
+
+  void _setSelection(int index) {
+    _selected = index;
+    if (!_isBangumi && index > 0) {
+      // Do not reuse the numeric GetX tags owned by the standalone index.
+      _cinemaControllers.putIfAbsent(
+        index,
+        () => Get.put(
+          PgcIndexController(_cinemaTypes[index]),
+          tag: '$_tvTag-$index',
+        ),
+      );
+    }
+  }
+
+  /// 顶栏已选项再次确认（OK / 再点一次）时调用：只刷新当前页自己的内容，
+  /// 不重新选中。三个页签各走它真实的刷新入口，不新造查询逻辑；切换页签
+  /// 仍走 [_selectTab]，不会触发刷新。
+  Future<void> _reselectTab(int index) async {
+    if (index != _selected) return;
+    if (index == 0) {
+      await _refreshRecommendations();
+    } else if (_isBangumi) {
+      await controller.queryPgcTimeline();
+    } else {
+      await _refreshCinemaTab(index);
+    }
+  }
+
+  /// 推荐页：和下拉刷新同一条 controller 路径（[PgcController.showRefresh]
+  /// → `onRefresh`），在途标记 + `isLoading` 一起挡住遥控器连按造成的重复
+  /// 请求，初次加载期间也不会再插一次。
+  Future<void> _refreshRecommendations() async {
+    if (_refreshingRcmd || controller.isLoading) return;
+    _refreshingRcmd = true;
+    try {
+      final scroll = controller.scrollController;
+      if (scroll.hasClients) scroll.jumpTo(0);
+      await controller.showRefresh();
+    } finally {
+      _refreshingRcmd = false;
+    }
+  }
+
+  /// 电影/电视剧等分类页：条件已就绪时走列表自己的 `onRefresh`，否则重取
+  /// 筛选条件——和分类页刷新指示器同一条重试路径。已选条件、页码、选中项
+  /// 都不动。
+  Future<void> _refreshCinemaTab(int index) async {
+    final indexController = _cinemaControllers[index];
+    if (indexController == null) return;
+    // 初次加载 / 上一次刷新还没回来时不重复请求。
+    if (indexController.isLoading ||
+        indexController.conditionState.value is Loading) {
+      return;
+    }
+    if (!_cinemaRefreshing.add(index)) return;
+    try {
+      final scroll = indexController.scrollController;
+      if (scroll.hasClients) scroll.jumpTo(0);
+      await _reloadCinemaIndex(indexController);
+    } finally {
+      _cinemaRefreshing.remove(index);
+    }
+  }
+
+  Future<void> _reloadCinemaIndex(PgcIndexController indexController) {
+    if (indexController.conditionState.value is Success) {
+      return indexController.onRefresh();
+    }
+    indexController.conditionState.value = LoadingState.loading();
+    return indexController.getPgcIndexCondition();
   }
 
   @override
@@ -108,52 +179,36 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
               ? const ['推荐', '追番时间表']
               : const ['推荐']
         : _cinemaTabs;
-    return Column(
-      children: [
-        TvBrowseBar(
-          title: widget.tabType.label,
-          tabs: tabs,
-          selectedIndex: _selected,
-          onSelected: _selectTab,
-          actions: _isBangumi
-              ? IconButton(
-                  tooltip: '番剧索引',
-                  onPressed: () => Get.to(const PgcIndexPage()),
-                  icon: const Icon(Icons.filter_list),
-                )
-              : null,
-        ),
-        Expanded(
-          child: IndexedStack(
-            index: _selected,
-            sizing: StackFit.expand,
-            children: [
-              ExcludeFocus(
-                excluding: _selected != 0,
-                child: _buildRecommendations(theme, inBrowseShell: true),
-              ),
-              if (_isBangumi && controller.showPgcTimeline)
-                ExcludeFocus(
-                  excluding: _selected != 1,
-                  child: _visitedTimeline
-                      ? _TvPgcTimeline(controller: controller)
-                      : const SizedBox.shrink(),
-                ),
-              if (!_isBangumi)
-                for (var index = 1; index < tabs.length; index++)
-                  ExcludeFocus(
-                    excluding: _selected != index,
-                    child: switch (_cinemaControllers[index]) {
-                      final indexController? => _buildCinemaIndex(
-                        indexController,
-                      ),
-                      null => const SizedBox.shrink(),
-                    },
-                  ),
-            ],
-          ),
-        ),
-      ],
+    return TvBrowsePane(
+      header: TvBrowseBar(
+        title: widget.tabType.label,
+        tabs: tabs,
+        tabIds: _tabIds,
+        selectedIndex: _selected,
+        onSelected: _selectTab,
+        onReselected: _reselectTab,
+        actions: _isBangumi
+            ? IconButton(
+                tooltip: '番剧索引',
+                onPressed: () => Get.to(const PgcIndexPage()),
+                icon: const Icon(Icons.filter_list),
+              )
+            : null,
+      ),
+      child: TvBrowseStack(
+        index: _selected,
+        children: [
+          _buildRecommendations(theme, inBrowseShell: true),
+          if (_isBangumi && controller.showPgcTimeline)
+            _TvPgcTimeline(controller: controller),
+          if (!_isBangumi)
+            for (var index = 1; index < tabs.length; index++)
+              switch (_cinemaControllers[index]) {
+                final indexController? => _buildCinemaIndex(indexController),
+                null => const SizedBox.shrink(),
+              },
+        ],
+      ),
     );
   }
 
@@ -184,15 +239,8 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
   }
 
   Widget _buildCinemaIndex(PgcIndexController indexController) {
-    Future<void> reloadConditions() {
-      indexController.conditionState.value = LoadingState.loading();
-      return indexController.getPgcIndexCondition();
-    }
-
     return refreshIndicator(
-      onRefresh: () => indexController.conditionState.value is Success
-          ? indexController.onRefresh()
-          : reloadConditions(),
+      onRefresh: () => _reloadCinemaIndex(indexController),
       child: CustomScrollView(
         controller: indexController.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
@@ -209,7 +257,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                 Loading() => linearLoading,
                 Error(:final errMsg) => HttpError(
                   errMsg: errMsg,
-                  onReload: reloadConditions,
+                  onReload: () => _reloadCinemaIndex(indexController),
                 ),
                 Success() => _buildRcmdBody(
                   indexController.loadingState.value,
@@ -369,7 +417,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                 List<int> types = const [102, 2, 5, 3, 7];
                 Get.to(
                   SimpleScaffold(
-                    appBar: AppBar(title: const Text('索引')),
+                    appBar: FloraAppBar(title: const Text('索引')),
                     body: DefaultTabController(
                       length: types.length,
                       child: Builder(

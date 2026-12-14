@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/skeleton/video_card_v.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
@@ -17,20 +18,42 @@ class RcmdPage extends StatefulWidget {
   const RcmdPage({super.key});
 
   @override
-  State<RcmdPage> createState() => _RcmdPageState();
+  State<RcmdPage> createState() => RcmdPageState();
 }
 
-class _RcmdPageState extends State<RcmdPage>
+class RcmdPageState extends State<RcmdPage>
     with AutomaticKeepAliveClientMixin {
   final controller = Get.put(RcmdController());
 
   @override
   bool get wantKeepAlive => true;
 
+  bool _refreshing = false;
+
+  /// 电视端：顶栏「推荐」再次确认（已选中时再按 OK / 再点一次）时调用。
+  ///
+  /// 走的是和下拉刷新同一条 controller 路径（[RcmdController.showRefresh]
+  /// → `onRefresh`），不新造刷新逻辑。遥控器连按会连续触发，所以用一个
+  /// 在途标记挡住重复刷新，controller 的 `isLoading` 再兜一层。
+  Future<void> refreshFromTvTab() async {
+    if (_refreshing || controller.isLoading) return;
+    _refreshing = true;
+    try {
+      final scroll = controller.scrollController;
+      if (scroll.hasClients) scroll.jumpTo(0);
+      await controller.showRefresh();
+    } finally {
+      _refreshing = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final colorScheme = ColorScheme.of(context);
+    // 电视端多一行轻量标题区（RECOMMEND / 推荐 + 结构细线）；桌面端那个
+    // 悬浮 FAB 在 TV 上不出现——TV 的刷新入口是顶栏当前选项再按一次 OK。
+    const isTv = PlatformUtils.isTv;
     final child = Container(
       clipBehavior: .hardEdge,
       margin: const .symmetric(horizontal: Style.safeSpace),
@@ -49,12 +72,17 @@ class _RcmdPageState extends State<RcmdPage>
                   final delegate = _gridDelegate(
                     constraints.crossAxisExtent,
                   );
-                  return Obx(
+                  final body = Obx(
                     () => _buildBody(
                       colorScheme,
                       controller.loadingState.value,
                       delegate,
                     ),
+                  );
+                  // 非电视端原样返回网格，不加任何包裹层。
+                  if (!isTv) return body;
+                  return SliverMainAxisGroup(
+                    slivers: [_tvHeader(), body],
                   );
                 },
               ),
@@ -63,7 +91,7 @@ class _RcmdPageState extends State<RcmdPage>
         ),
       ),
     );
-    if (PlatformUtils.isDesktop && Pref.showRefreshFAB) {
+    if (PlatformUtils.isDesktop && !isTv && Pref.showRefreshFAB) {
       return ScaffoldLayout(
         body: child,
         fab: Padding(
@@ -83,6 +111,23 @@ class _RcmdPageState extends State<RcmdPage>
     }
     return child;
   }
+
+  /// 电视端推荐页的轻量标题区：`RECOMMEND · 推荐` + 一条结构细线。
+  ///
+  /// 只在电视端插入；手机 / 桌面仍走原来的（非 TV）布局。
+  Widget _tvHeader() => const SliverToBoxAdapter(
+    child: Padding(
+      padding: .only(bottom: FloraTokens.sp3),
+      child: Column(
+        crossAxisAlignment: .stretch,
+        children: [
+          FloraSectionLabel(en: 'RECOMMEND', zh: '推荐'),
+          SizedBox(height: FloraTokens.sp2),
+          FloraStructureLine(),
+        ],
+      ),
+    ),
+  );
 
   // 电视端改成**固定列数**（默认 6，设置里可调 3~8）：遥控器横移一次跨一整列，
   // 自适应列宽会出现"这一行列数变了"的跳变，手感很差。
@@ -186,11 +231,18 @@ class _RcmdPageState extends State<RcmdPage>
     };
   }
 
+  // TV 网格是「16:9 封面 + 固定 78 文字区」，骨架封面必须用同一比例，
+  // 否则骨架比正式卡片高，文字区被压出 RenderFlex bottom overflow。
+  // 非 TV 网格（mainAxisExtent 90 + 16:10）保持原来的 16:10。
   Widget _buildSkeleton(SliverGridDelegate delegate) => SliverGrid(
     gridDelegate: delegate,
-    delegate: const SliverSingleChildDelegate(
+    delegate: SliverSingleChildDelegate(
       count: 10,
-      child: VideoCardVSkeleton(),
+      child: VideoCardVSkeleton(
+        aspectRatio: PlatformUtils.isTv
+            ? Style.aspectRatio16x9
+            : Style.aspectRatio,
+      ),
     ),
   );
 }

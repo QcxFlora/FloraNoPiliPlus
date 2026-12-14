@@ -99,12 +99,14 @@ List<SettingsModel> get playSettings => [
     leading: Icon(Icons.touch_app_outlined),
     setKey: SettingBoxKey.enableQuickDouble,
     defaultVal: true,
+    tvHidden: true,
   ),
-  const SwitchModel(
-    title: '左右侧滑动调节亮度/音量',
-    leading: Icon(MdiIcons.tuneVerticalVariant),
+  SwitchModel(
+    title: PlatformUtils.isTv ? '拖动调节音量' : '左右侧滑动调节亮度/音量',
+    leading: const Icon(MdiIcons.tuneVerticalVariant),
     setKey: SettingBoxKey.enableSlideVolumeBrightness,
     defaultVal: true,
+    tvHidden: !PlatformUtils.isDesktop,
   ),
   const SwitchModel(
     title: '滚轮调节音量',
@@ -119,11 +121,12 @@ List<SettingsModel> get playSettings => [
       setKey: SettingBoxKey.setSystemBrightness,
       defaultVal: false,
     ),
-  const SwitchModel(
-    title: '中间滑动进入/退出全屏',
-    leading: Icon(MdiIcons.panVertical),
+  SwitchModel(
+    title: PlatformUtils.isTv ? '中间拖动进入/退出全屏' : '中间滑动进入/退出全屏',
+    leading: const Icon(MdiIcons.panVertical),
     setKey: SettingBoxKey.enableSlideFS,
     defaultVal: true,
+    tvHidden: !PlatformUtils.isDesktop,
   ),
   const SwitchModel(
     title: '提前初始化播放器',
@@ -132,11 +135,13 @@ List<SettingsModel> get playSettings => [
     setKey: SettingBoxKey.preInitPlayer,
     defaultVal: false,
   ),
-  const SwitchModel(
-    title: '滑动跳转预览视频缩略图',
-    leading: Icon(Icons.preview_outlined),
+  SwitchModel(
+    title: PlatformUtils.isTv ? '进度缩略图预览' : '滑动跳转预览视频缩略图',
+    subtitle: PlatformUtils.isTv ? '鼠标悬停或拖动进度条时显示缩略图' : null,
+    leading: const Icon(Icons.preview_outlined),
     setKey: SettingBoxKey.showSeekPreview,
     defaultVal: true,
+    tvHidden: !PlatformUtils.isDesktop,
   ),
   const SwitchModel(
     title: '显示高能进度条',
@@ -145,17 +150,19 @@ List<SettingsModel> get playSettings => [
     setKey: SettingBoxKey.showDmChart,
     defaultVal: false,
   ),
-  const SwitchModel(
-    title: '启用双指缩小视频',
-    leading: Icon(Icons.pinch),
+  SwitchModel(
+    title: PlatformUtils.isTv ? '允许缩小视频' : '启用双指缩小视频',
+    leading: const Icon(Icons.pinch),
     setKey: SettingBoxKey.enableShrinkVideoSize,
     defaultVal: true,
+    tvHidden: !PlatformUtils.isDesktop,
   ),
-  const SwitchModel(
+  SwitchModel(
     title: '启用拖拽字幕调整底部边距',
-    leading: Icon(MdiIcons.dragVariant),
+    leading: const Icon(MdiIcons.dragVariant),
     setKey: SettingBoxKey.enableDragSubtitle,
     defaultVal: false,
+    tvHidden: !PlatformUtils.isDesktop,
   ),
   const SwitchModel(
     title: '视频页显示相关视频',
@@ -234,27 +241,31 @@ List<SettingsModel> get playSettings => [
       onTap: _showMaxVolumeDialog,
     ),
   getVideoFilterSelectModel(
-    title: '双击快进/快退时长',
+    title: PlatformUtils.isTv ? '方向键快进/快退时长' : '双击快进/快退时长',
     suffix: 's',
     key: SettingBoxKey.fastForBackwardDuration,
     values: [5, 10, 15],
     defaultValue: 10,
     isFilter: false,
   ),
-  const SwitchModel(
-    title: '滑动快进/快退使用相对时长',
-    leading: Icon(Icons.swap_horiz_outlined),
+  SwitchModel(
+    title: PlatformUtils.isTv ? '拖动快进/快退使用相对时长' : '滑动快进/快退使用相对时长',
+    leading: const Icon(Icons.swap_horiz_outlined),
     setKey: SettingBoxKey.useRelativeSlide,
     defaultVal: false,
+    tvHidden: !PlatformUtils.isDesktop,
   ),
   getVideoFilterSelectModel(
-    title: '滑动快进/快退时长',
-    subtitle: '从播放器一端滑到另一端的快进/快退时长',
+    title: PlatformUtils.isTv ? '拖动快进/快退时长' : '滑动快进/快退时长',
+    subtitle: PlatformUtils.isTv
+        ? '从播放器一端拖到另一端的快进/快退时长'
+        : '从播放器一端滑到另一端的快进/快退时长',
     suffix: Pref.useRelativeSlide ? '%' : 's',
     key: SettingBoxKey.sliderDuration,
     values: [25, 50, 90, 100],
     defaultValue: 90,
     isFilter: false,
+    tvHidden: !PlatformUtils.isDesktop,
   ),
   NormalModel(
     title: '自动启用字幕',
@@ -332,6 +343,7 @@ List<SettingsModel> get playSettings => [
       leading: Icon(Icons.motion_photos_pause_outlined),
       setKey: SettingBoxKey.continuePlayInBackground,
       defaultVal: false,
+      tvHidden: true,
     ),
   if ((Platform.isAndroid && PiliAndroidHelper.isPipAvailable) ||
       (Platform.isIOS && IOSPipHelper.isAvailable))
@@ -341,6 +353,7 @@ List<SettingsModel> get playSettings => [
       leading: const Icon(Icons.picture_in_picture_outlined),
       setKey: SettingBoxKey.autoPiP,
       defaultVal: false,
+      tvHidden: true,
       onChanged: Platform.isAndroid
           ? (val) {
               if (val && !videoPlayerServiceHandler!.enableBackgroundPlay) {
@@ -357,13 +370,17 @@ List<SettingsModel> get playSettings => [
       leading: Icon(CustomIcons.dm_off),
       setKey: SettingBoxKey.pipNoDanmaku,
       defaultVal: false,
+      tvHidden: true,
     ),
-  const SwitchModel(
-    title: '全屏手势反向',
-    subtitle: '默认播放器中部向上滑动进入全屏，向下退出\n开启后向下全屏，向上退出',
-    leading: Icon(Icons.swap_vert),
+  SwitchModel(
+    title: PlatformUtils.isTv ? '反转拖动全屏方向' : '全屏手势反向',
+    subtitle: PlatformUtils.isTv
+        ? '开启后，在播放器中间向下拖动进入全屏，向上退出'
+        : '默认播放器中部向上滑动进入全屏，向下退出\n开启后向下全屏，向上退出',
+    leading: const Icon(Icons.swap_vert),
     setKey: SettingBoxKey.fullScreenGestureReverse,
     defaultVal: false,
+    tvHidden: !PlatformUtils.isDesktop,
   ),
   const SwitchModel(
     title: '全屏展示点赞/投币/收藏等操作按钮',
@@ -400,6 +417,7 @@ List<SettingsModel> get playSettings => [
       leading: const Icon(Icons.volume_up_outlined),
       setKey: SettingBoxKey.enableBackgroundPlay,
       defaultVal: true,
+      tvHidden: true,
       onChanged: (value) =>
           videoPlayerServiceHandler!.enableBackgroundPlay = value,
     ),

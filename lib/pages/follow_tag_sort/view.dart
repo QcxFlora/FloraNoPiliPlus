@@ -7,6 +7,7 @@ import 'package:PiliPlus/pages/follow/controller.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FollowTagSortPage extends StatefulWidget {
@@ -38,7 +39,7 @@ class _FollowTagSortPageState extends State<FollowTagSortPage>
   @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         title: const Text('关注分组排序'),
         actions: _customTags.isNotEmpty
             ? [

@@ -8,6 +8,7 @@ import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class GroupPanel extends StatefulWidget {
@@ -129,7 +130,7 @@ class _GroupPanelState extends State<GroupPanel> {
     return Column(
       crossAxisAlignment: .end,
       children: [
-        AppBar(
+        FloraAppBar(
           backgroundColor: Colors.transparent,
           leading: IconButton(
             tooltip: '关闭',

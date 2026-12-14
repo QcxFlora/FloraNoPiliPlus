@@ -2,22 +2,26 @@ import 'package:PiliPlus/common/skeleton/video_card_h.dart';
 import 'package:PiliPlus/common/skeleton/video_card_v.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/animated_height.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:PiliPlus/common/widgets/color_palette.dart';
+import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_sub_page_shell.dart';
 import 'package:PiliPlus/models/common/home_tab_type.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
+import 'package:PiliPlus/pages/setting/widgets/flora_setting_section.dart';
 import 'package:PiliPlus/pages/setting/widgets/popup_item.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
-import 'package:collection/collection.dart';
 import 'package:flex_seed_scheme/flex_seed_scheme.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,7 +51,7 @@ class Item {
 
 class _ColorSelectPageState extends State<ColorSelectPage> {
   final ctr = Get.put(_ColorSelectController());
-  FlexSchemeVariant _dynamicSchemeVariant = Pref.schemeVariant;
+  late FlexSchemeVariant _schemeVariant = Pref.schemeVariant;
 
   late ThemeData theme;
 
@@ -59,6 +63,124 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (PlatformUtils.isTv) {
+      return _buildTv(context);
+    }
+    return _buildLegacy(context);
+  }
+
+  // ──────────────────────────────────────────────────────────────
+  // 电视端主题页使用莫奈色板和可手动选择的预设基色。
+  // ──────────────────────────────────────────────────────────────
+
+  Widget _buildTv(BuildContext context) {
+    // 应用主题是独立路由：不继承主壳的 TvBrowseScope，所以没有一级 rail /
+    // 二级浏览栏；TV 也不画屏幕返回按钮，Back 由路由栈处理
+    //（主题 → 设置 → 浏览层原焦点）。
+    return TvSubPageShell(
+      title: '应用主题',
+      footer: const FloraStatusBar(
+        label: 'THEME',
+        hint: '方向键 移动   OK 确认   返回 上一级',
+      ),
+      child: _buildTvBody(context),
+    );
+  }
+
+  Widget _buildTvBody(BuildContext context) {
+    final scheme = ColorScheme.of(context);
+    final narrow = MediaQuery.sizeOf(context).width < 700;
+    return ListView(
+      padding: const EdgeInsets.only(
+        left: FloraTokens.pageMargin,
+        right: FloraTokens.pageMargin,
+        bottom: FloraTokens.sp6,
+      ),
+      children: [
+        const FloraSectionLabel(en: 'Theme Color', zh: '莫奈配色'),
+        const SizedBox(height: FloraTokens.sp2),
+        const FloraStructureLine(),
+        const SizedBox(height: FloraTokens.sp3),
+        Text(
+          '系统动态取色已关闭',
+          style: TextStyle(
+            fontSize: FloraTokens.fontContentSmall,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: FloraTokens.sp5),
+        Obx(() {
+          final current = ctr.currentColor.value;
+          // 旧版本保存的其它合法基色也要在色块列表中显示为选中。
+          final presets = kThemePresetIndexes.contains(current)
+              ? kThemePresetIndexes
+              : [...kThemePresetIndexes, current];
+          return Wrap(
+            spacing: FloraTokens.sp6,
+            runSpacing: FloraTokens.sp4,
+            children: [
+              for (final i in presets)
+                FloraColorSwatch(
+                  key: ValueKey(i),
+                  color: colorThemeTypes[i].color,
+                  label: colorThemeTypes[i].label,
+                  selected: current == i,
+                  autofocus: current == i,
+                  onTap: () => _selectColor(i),
+                ),
+            ],
+          );
+        }),
+        const SizedBox(height: FloraTokens.sp6),
+        const FloraSectionLabel(en: 'Preview', zh: '效果预览'),
+        const SizedBox(height: FloraTokens.sp2),
+        const FloraStructureLine(),
+        const SizedBox(height: FloraTokens.sp3),
+        FloraThemePreview(narrow: narrow),
+        const SizedBox(height: FloraTokens.sp6),
+        Obx(
+          () => FloraSettingGroup(
+            en: 'Mode',
+            zh: '显示',
+            children: [
+              FloraSettingRow(
+                title: '主题模式',
+                trailing: FloraSettingValue(ctr.themeType.value.label),
+                onTap: () => _showThemeModeDialog(context),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _selectColor(int index) {
+    ctr.currentColor.value = index;
+    GStorage.setting
+        .put(SettingBoxKey.customColor, index)
+        .whenComplete(Get.updateMyAppTheme);
+  }
+
+  Future<void> _showThemeModeDialog(BuildContext context) async {
+    final result = await showDialog<ThemeType>(
+      context: context,
+      builder: (context) => SelectDialog<ThemeType>(
+        title: '主题模式',
+        value: ctr.themeType.value,
+        values: ThemeType.values.map((e) => (e, e.label)).toList(),
+      ),
+    );
+    if (result == null) return;
+    try {
+      Get.find<MineController>().themeType.value = result;
+    } catch (_) {}
+    ctr.themeType.value = result;
+    GStorage.setting.put(SettingBoxKey.themeMode, result.index);
+    Get.changeThemeMode(ThemeUtils.themeMode = result.toThemeMode);
+  }
+
+  Widget _buildLegacy(BuildContext context) {
     final titleStyle = theme.textTheme.titleMedium!;
     final subTitleStyle = theme.textTheme.labelMedium!.copyWith(
       color: theme.colorScheme.outline,
@@ -67,7 +189,7 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
       context,
     ).copyWith(top: 0, bottom: 0);
     return SimpleScaffold(
-      appBar: AppBar(title: const Text('选择应用主题')),
+      appBar: FloraAppBar(title: const Text('选择应用主题')),
       body: ListView(
         padding: .only(
           bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
@@ -111,32 +233,18 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
                 size: 24,
               ),
               title: const Text('调色板风格'),
-              value: () =>
-                  (_dynamicSchemeVariant, _dynamicSchemeVariant.variantName),
+              value: () => (_schemeVariant, _schemeVariant.variantName),
               itemBuilder: (_) => FlexSchemeVariant.values
                   .map(
                     (e) => PopupMenuItem(value: e, child: Text(e.variantName)),
                   )
                   .toList(),
               onSelected: (value, setState) {
-                _dynamicSchemeVariant = value;
+                _schemeVariant = value;
                 GStorage.setting
                     .put(SettingBoxKey.schemeVariant, value.index)
                     .whenComplete(Get.updateMyAppTheme);
               },
-            ),
-          ),
-          // 动态取色是常开的：不读系统壁纸，而是用下面选的基色自己生成整套亮/暗配色。
-          // 这里只做说明，不提供关闭入口（用户要求「动态取色必须开」）。
-          ListTile(
-            leading: Icon(
-              Icons.auto_awesome_outlined,
-              size: 24,
-            ),
-            title: Text('动态取色', style: titleStyle),
-            subtitle: Text(
-              '已开启：按基色自动生成整套亮/暗配色，不需要系统壁纸取色',
-              style: subTitleStyle,
             ),
           ),
           Padding(
@@ -162,21 +270,14 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
         runSpacing: 18,
         alignment: .center,
         children: [
-          // 电视端只用几个预设基色：色板太大用遥控器走不过来，也不提供「自定义」取色。
-          // 整套配色仍然由选中的基色自动生成（动态取色），只是颜色来源限定在这几个里。
           for (final i in kThemePresetIndexes)
             _PresetColorButton(
               color: colorThemeTypes[i].color,
-              variant: _dynamicSchemeVariant,
+              variant: _schemeVariant,
               brightness: theme.brightness,
               label: colorThemeTypes[i].label,
               selected: currentColor == i,
-              onTap: () {
-                ctr.currentColor.value = i;
-                GStorage.setting
-                    .put(SettingBoxKey.customColor, i)
-                    .whenComplete(Get.updateMyAppTheme);
-              },
+              onTap: () => _selectColor(i),
             ),
         ],
       ),

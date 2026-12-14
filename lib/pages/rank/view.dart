@@ -15,10 +15,19 @@ class RankPage extends StatefulWidget {
 
 class _RankPageState extends State<RankPage>
     with AutomaticKeepAliveClientMixin {
-  final RankController _rankController = Get.put(RankController());
+  late final RankController _rankController;
+  int? _tvSelected;
+  static final _tabIds = RankType.values.map((type) => type.name).toList();
   static final _tabLabels = RankType.values
       .map((type) => type.label)
       .toList(growable: false);
+
+  /// 每个榜单一个 key：再次确认当前选项时直接调用该页真实的刷新入口，
+  /// 不去全局 GetX 里找 controller —— 页面销毁后 key 自然变空，不会刷到
+  /// 已经卸载的列表。
+  final _zoneKeys = [
+    for (final _ in RankType.values) GlobalKey<ZonePageState>(),
+  ];
 
   @override
   bool get wantKeepAlive => true;
@@ -26,6 +35,44 @@ class _RankPageState extends State<RankPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final scope = TvBrowseScope.maybeOf(context);
+    if (scope != null) {
+      final selected = _tvSelected ??= scope.initialTabIndex(_tabIds);
+      return TvBrowsePane(
+        header: TvBrowseBar(
+          tabs: _tabLabels,
+          tabIds: _tabIds,
+          selectedIndex: selected,
+          onSelected: (index) {
+            if (index != selected) setState(() => _tvSelected = index);
+          },
+          onReselected: (index) =>
+              _zoneKeys[index].currentState?.refreshFromTvTab(),
+        ),
+        child: TvBrowseStack(
+          index: selected,
+          children: [
+            for (final (index, item) in RankType.values.indexed)
+              ZonePage(
+                key: _zoneKeys[index],
+                rid: item.rid,
+                seasonType: item.seasonType,
+                controllerNamespace: 'tv-rank',
+              ),
+          ],
+        ),
+      );
+    }
+    return _buildStandalone();
+  }
+
+  bool _hasRankController = false;
+
+  Widget _buildStandalone() {
+    if (!_hasRankController) {
+      _rankController = Get.put(RankController());
+      _hasRankController = true;
+    }
     final tabController = _rankController.tabController;
     final content = Expanded(
       child: TabBarView(
@@ -36,32 +83,7 @@ class _RankPageState extends State<RankPage>
             .toList(),
       ),
     );
-    if (TvBrowseScope.maybeOf(context) != null) {
-      return Column(
-        children: [
-          ListenableBuilder(
-            listenable: tabController,
-            builder: (context, _) => TvBrowseBar(
-              tabs: _tabLabels,
-              selectedIndex: tabController.index,
-              onSelected: _selectTvTab,
-            ),
-          ),
-          content,
-        ],
-      );
-    }
     return Row(children: [_buildTab(), content]);
-  }
-
-  void _selectTvTab(int index) {
-    final tabController = _rankController.tabController;
-    if (index == tabController.index) {
-      if (!tabController.indexIsChanging) _rankController.animateToTop();
-    } else {
-      _rankController.tabIndex.value = index;
-      tabController.animateTo(index);
-    }
   }
 
   Widget _buildTab() {

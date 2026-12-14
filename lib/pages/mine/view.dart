@@ -30,9 +30,21 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
 class MinePage extends StatefulWidget {
-  const MinePage({super.key, this.showBackBtn = false});
+  const MinePage({
+    super.key,
+    this.showBackBtn = false,
+    this.onOpenSettings,
+    this.focusNode,
+  });
 
   final bool showBackBtn;
+
+  /// 电视主壳传入时，齿轮在当前壳内打开设置（保留同一条 rail / 顶栏）；
+  /// 为空则保持原来的独立 `/setting` 路由。
+  final VoidCallback? onOpenSettings;
+
+  /// 电视主壳关闭设置层后把焦点交回这个齿轮。
+  final FocusNode? focusNode;
 
   @override
   State<MinePage> createState() => _MediaPageState();
@@ -151,7 +163,7 @@ class _MediaPageState extends CommonPageState<MinePage>
     const padding = EdgeInsets.all(8);
     const style = ButtonStyle(tapTargetSize: .shrinkWrap);
     return PlayerBar(
-      left: widget.showBackBtn
+      left: widget.showBackBtn && !PlatformUtils.isTv
           ? const Padding(
               padding: EdgeInsets.only(left: 8),
               child: BackButton(),
@@ -219,7 +231,10 @@ class _MediaPageState extends CommonPageState<MinePage>
             padding: padding,
             style: style,
             tooltip: '设置',
-            onPressed: () => Get.toNamed('/setting', preventDuplicates: false),
+            focusNode: widget.focusNode,
+            onPressed:
+                widget.onOpenSettings ??
+                () => Get.toNamed('/setting', preventDuplicates: false),
             icon: const Icon(Icons.settings_outlined),
           ),
           const SizedBox(width: 16),

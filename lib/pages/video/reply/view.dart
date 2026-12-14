@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/skeleton/video_reply.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
@@ -13,9 +14,54 @@ import 'package:PiliPlus/pages/common/reply/reply_footer_mixin.dart';
 import 'package:PiliPlus/pages/common/reply/vote/reply_vote_item.dart';
 import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_video_layout.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// 独立的 TV 评论面板复用原列表、排序、分页与回复入口。
+class TvVideoReplyPanel extends StatelessWidget {
+  const TvVideoReplyPanel({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final route = ModalRoute.of(context);
+    void close() {
+      if (route?.isCurrent == true) Navigator.of(context).maybePop();
+    }
+
+    return TvPanelFocusShell(
+      onClose: close,
+      autofocus: false,
+      child: Material(
+        color: ColorScheme.of(context).surface,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: FloraTokens.sp3),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: FloraSectionLabel(en: 'COMMENTS', zh: '评论'),
+                  ),
+                  TextButton(
+                    autofocus: true,
+                    onPressed: close,
+                    child: const Text('关闭'),
+                  ),
+                ],
+              ),
+            ),
+            const FloraDivider(),
+            Expanded(child: child),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class VideoReplyPanel extends StatefulWidget {
   const VideoReplyPanel({

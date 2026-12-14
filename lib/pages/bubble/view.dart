@@ -13,6 +13,7 @@ import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:collection/collection.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart'
     hide ListTile, SliverGridDelegateWithMaxCrossAxisExtent;
 
@@ -131,7 +132,7 @@ class _BubblePageState extends State<BubblePage>
       );
     }
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         title: Obx(() {
           final tribeName = _controller.tribeName.value;
           if (tribeName == null) {

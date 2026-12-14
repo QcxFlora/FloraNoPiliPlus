@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/animated_height.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/expandable.dart';
+import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
@@ -28,6 +29,7 @@ import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/action_item.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/page.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/season.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_video_layout.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/bili_colors.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
@@ -58,6 +60,8 @@ class UgcIntroPanel extends StatefulWidget {
     required this.onShowMemberPage,
     required this.isPortrait,
     required this.isHorizontal,
+    this.tvLayout = false,
+    this.tvComment,
   });
   final String heroTag;
   final Function showAiBottomSheet;
@@ -65,6 +69,8 @@ class UgcIntroPanel extends StatefulWidget {
   final ValueChanged<int?> onShowMemberPage;
   final bool isPortrait;
   final bool isHorizontal;
+  final bool tvLayout;
+  final Widget? tvComment;
 
   @override
   State<UgcIntroPanel> createState() => _UgcIntroPanelState();
@@ -105,6 +111,9 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
         () {
           final videoDetail = introController.videoDetail.value;
           final isLoading = videoDetail.bvid == null;
+          if (widget.tvLayout) {
+            return SliverToBoxAdapter(child: _buildTvIntro(videoDetail, isLoading));
+          }
           return SliverToBoxAdapter(
             child: GestureDetector(
               onTap: () {
@@ -212,6 +221,106 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
       ),
     );
   }
+
+  Widget _buildTvIntro(VideoDetailData detail, bool isLoading) {
+    final stat = detail.stat;
+    final owner = detail.owner;
+    final mid = owner?.mid;
+    final argueMsg = detail.argueInfo?.argueMsg;
+    final desc = detail.desc;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: FloraTokens.sp2,
+      children: [
+        if (isLoading)
+          const Text('正在加载视频资料…')
+        else
+          _buildVideoTitle(detail, isExpand: true),
+        if (mid != null)
+          Wrap(
+            spacing: FloraTokens.sp2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton.icon(
+                onPressed: () => Get.toNamed(
+                  '/member?mid=$mid&from_view_aid=${videoDetailCtr.aid}',
+                ),
+                icon: PendantAvatar(owner?.face, size: 28),
+                label: Text(owner?.name ?? 'UP 主', maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              followButton(context),
+            ],
+          ),
+        if (!isLoading) _buildInfo(stat, detail.pubdate),
+        TvVideoActions(
+          leading: [
+            Obx(() => TvVideoAction(
+              label: '点赞',
+              detail: stat == null ? null : NumUtils.numFormat(stat.like),
+              selected: introController.hasLike.value,
+              onPressed: isLoading ? null : introController.actionLikeVideo,
+              onLongPress: isLoading ? null : introController.actionTriple,
+            )),
+            Obx(() => TvVideoAction(
+              label: '点踩',
+              selected: introController.hasDislike.value,
+              onPressed: isLoading ? null : () => introController.handleAction(introController.actionDislikeVideo),
+            )),
+            Obx(() => TvVideoAction(
+              label: '投币',
+              detail: stat == null ? null : NumUtils.numFormat(stat.coin),
+              selected: introController.hasCoin,
+              onPressed: isLoading ? null : introController.actionCoinVideo,
+            )),
+          ],
+          favorite: Obx(() => TvVideoAction(
+            label: '收藏',
+            detail: stat == null ? null : NumUtils.numFormat(stat.favorite),
+            selected: introController.hasFav.value,
+            onPressed: isLoading ? null : () => introController.showFavBottomSheet(context),
+            onLongPress: isLoading ? null : () => introController.showFavBottomSheet(context, isLongPress: true),
+          )),
+          comment: widget.tvComment,
+          watchLater: Obx(() => TvVideoAction(
+            label: '稍后再看',
+            selected: introController.hasLater.value,
+            onPressed: isLoading ? null : () => introController.handleAction(introController.viewLater),
+          )),
+          trailing: [
+            TvVideoAction(
+              label: '缓存',
+              onPressed: isLoading ? null : () => videoDetailCtr.onDownload(context),
+            ),
+            if (!isLoading && introController.enableAi)
+              TvVideoAction(label: 'AI 总结', onPressed: _showAi),
+          ],
+        ),
+        if (introController.showArgueMsg && argueMsg != null && argueMsg.isNotEmpty)
+          _buildArgueInfo(argueMsg),
+        if (!isLoading) ..._infos(detail),
+        if (!isLoading && (detail.descV2?.isEmpty ?? true) && desc != null && desc.isNotEmpty)
+          SelectionText.rich(TextSpan(text: desc), style: const TextStyle(height: 1.4)),
+        _buildReloadButton(),
+      ],
+    );
+  }
+
+  Widget _buildReloadButton() => Obx(
+    () => introController.status.value
+        ? const SizedBox.shrink()
+        : TextButton.icon(
+            icon: const Icon(Icons.refresh),
+            onPressed: () {
+              introController
+                ..status.value = true
+                ..queryVideoIntro();
+              if (videoDetailCtr.videoUrl.isNullOrEmpty && !videoDetailCtr.isQuerying) {
+                videoDetailCtr.queryVideoUrl();
+              }
+            },
+            label: const Text('点此重新加载'),
+          ),
+  );
 
   Widget _buildArgueInfo(String argueMsg) {
     return Text.rich(
@@ -947,42 +1056,56 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
   );
 
   Widget _buildInfo(VideoStat? stat, int? pubdate) {
-    return Row(
-      spacing: 10,
-      children: [
-        StatWidget(
-          type: .play,
-          value: stat?.view,
+    final children = [
+      StatWidget(
+        type: .play,
+        value: stat?.view,
+        color: colorScheme.outline,
+      ),
+      StatWidget(
+        type: .danmaku,
+        value: stat?.danmaku,
+        color: colorScheme.outline,
+      ),
+      Text(
+        DateFormatUtils.format(pubdate),
+        style: TextStyle(fontSize: 12, color: colorScheme.outline),
+      ),
+      if (MineController.anonymity.value)
+        Icon(
+          MdiIcons.incognito,
+          size: 15,
           color: colorScheme.outline,
+          semanticLabel: '无痕',
         ),
-        StatWidget(
-          type: .danmaku,
-          value: stat?.danmaku,
-          color: colorScheme.outline,
-        ),
-        Text(
-          DateFormatUtils.format(pubdate),
-          style: TextStyle(
-            fontSize: 12,
-            color: colorScheme.outline,
+      if (introController.isShowOnlineTotal)
+        Obx(
+          () => Text(
+            '${introController.total.value}人在看',
+            style: TextStyle(fontSize: 12, color: colorScheme.outline),
           ),
         ),
-        if (MineController.anonymity.value)
-          Icon(
-            MdiIcons.incognito,
-            size: 15,
-            color: colorScheme.outline,
-            semanticLabel: '无痕',
-          ),
-        if (introController.isShowOnlineTotal)
-          Obx(
-            () => Text(
-              '${introController.total.value}人在看',
-              style: TextStyle(fontSize: 12, color: colorScheme.outline),
-            ),
-          ),
-      ],
-    );
+    ];
+    return widget.tvLayout
+        ? Wrap(spacing: FloraTokens.sp2, runSpacing: FloraTokens.sp1, children: children)
+        : Row(spacing: 10, children: children);
+  }
+
+  Future<void> _showAi() async {
+    if (introController.aiConclusionResult == null) {
+      await introController.aiConclusion();
+    }
+    if (!mounted) return;
+    if (introController.aiConclusionResult case AiConclusionResult(
+      :final summary,
+      :final outline,
+    )) {
+      if (summary?.isNotEmpty == true || outline?.isNotEmpty == true) {
+        widget.showAiBottomSheet();
+      } else {
+        SmartDialog.showToast('当前视频不支持AI视频总结');
+      }
+    }
   }
 
   Widget get _aiBtn => Positioned(
@@ -990,21 +1113,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     child: Center(
       child: GestureDetector(
         behavior: .opaque,
-        onTap: () async {
-          if (introController.aiConclusionResult == null) {
-            await introController.aiConclusion();
-          }
-          if (introController.aiConclusionResult case AiConclusionResult(
-            :final summary,
-            :final outline,
-          )) {
-            if (summary?.isNotEmpty == true || outline?.isNotEmpty == true) {
-              widget.showAiBottomSheet();
-            } else {
-              SmartDialog.showToast("当前视频不支持AI视频总结");
-            }
-          }
-        },
+        onTap: _showAi,
         child: Image.asset(
           semanticLabel: 'AI总结',
           Assets.ai,

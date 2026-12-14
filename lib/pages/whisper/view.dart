@@ -12,6 +12,7 @@ import 'package:PiliPlus/utils/extension/three_dot_ext.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class WhisperPage extends StatefulWidget {
@@ -29,7 +30,7 @@ class _WhisperPageState extends State<WhisperPage> {
     final theme = Theme.of(context);
     final padding = MediaQuery.viewPaddingOf(context);
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         title: const Text('消息'),
         actions: [
           IconButton(

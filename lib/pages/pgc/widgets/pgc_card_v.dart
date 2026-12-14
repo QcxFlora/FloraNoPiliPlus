@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
 import 'package:PiliPlus/models/common/badge_type.dart';
 import 'package:PiliPlus/models_new/fav/fav_pgc/list.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -21,52 +22,62 @@ class PgcCardV extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      shape: const RoundedRectangleBorder(borderRadius: Style.mdRadius),
-      child: InkWell(
-        borderRadius: Style.mdRadius,
-        onLongPress: onLongPress,
-        onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-        onTap: () => PageUtils.viewPgc(seasonId: item.seasonId),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: Style.aspectRatio3x4,
-              child: LayoutBuilder(
-                builder: (context, boxConstraints) {
-                  final double maxWidth = boxConstraints.maxWidth;
-                  final double maxHeight = boxConstraints.maxHeight;
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      NetworkImgLayer(
-                        src: item.cover,
-                        width: maxWidth,
-                        height: maxHeight,
-                      ),
-                      PBadge(
-                        text: item.badge,
-                        top: 6,
-                        right: 6,
-                        bottom: null,
-                        left: null,
-                      ),
-                      if (item.isFinish == 0 &&
-                          item.renewalTime?.isNotEmpty == true)
-                        PBadge(
-                          text: item.renewalTime,
-                          bottom: 6,
-                          left: 6,
-                          type: PBadgeType.gray,
+    const bool isTv = PlatformUtils.isTv;
+    void open({bool autoFullScreen = false}) => PageUtils.viewPgc(
+      seasonId: item.seasonId,
+      autoFullScreen: autoFullScreen,
+    );
+    return TvPressWrapper(
+      onShortPress: open,
+      onLongPress: () => open(autoFullScreen: true),
+      child: Card(
+        shape: const RoundedRectangleBorder(borderRadius: Style.mdRadius),
+        child: InkWell(
+          borderRadius: Style.mdRadius,
+          // TV 下移除旧封面长按/右键菜单，保留非 TV 行为。
+          onLongPress: isTv ? null : onLongPress,
+          onSecondaryTap: isTv || PlatformUtils.isMobile ? null : onLongPress,
+          onTap: open,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AspectRatio(
+                aspectRatio: Style.aspectRatio3x4,
+                child: LayoutBuilder(
+                  builder: (context, boxConstraints) {
+                    final double maxWidth = boxConstraints.maxWidth;
+                    final double maxHeight = boxConstraints.maxHeight;
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        NetworkImgLayer(
+                          src: item.cover,
+                          width: maxWidth,
+                          height: maxHeight,
                         ),
-                    ],
-                  );
-                },
+                        PBadge(
+                          text: item.badge,
+                          top: 6,
+                          right: 6,
+                          bottom: null,
+                          left: null,
+                        ),
+                        if (item.isFinish == 0 &&
+                            item.renewalTime?.isNotEmpty == true)
+                          PBadge(
+                            text: item.renewalTime,
+                            bottom: 6,
+                            left: 6,
+                            type: PBadgeType.gray,
+                          ),
+                      ],
+                    );
+                  },
+                ),
               ),
-            ),
-            content(context),
-          ],
+              content(context),
+            ],
+          ),
         ),
       ),
     );

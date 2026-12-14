@@ -12,8 +12,8 @@ import 'package:material_ui/material_ui.dart';
 /// - 字号很小很密（正文 13~15，辅助标签 11~12），靠层级和对齐建立秩序，而不是靠放大；
 /// - 焦点是 **1px 实线边框**，不是发光。
 ///
-/// 这里只把「强调色」从它的琥珀 `#D5A348` 换成我们的品牌粉，
-/// 其余（间距、字号、线宽、行高）原样照抄，因为它们本来就是按桌面端调的。
+/// 画布、文字和细线取自应用预设的莫奈色板。强调色使用 ColorScheme.primary，
+/// 只用于选中线、进度和关键状态。
 ///
 /// 全部是常量：**不按设备、不按屏宽、不按 DPI 换算**。
 /// 手机测试包和电视上看到的是同一套数字，这也正是用户要的。
@@ -79,15 +79,14 @@ abstract final class FloraTokens {
   static const Duration medium = Duration(milliseconds: 200);
 
   /// 从 ColorScheme 取「强调色」——Rhine 用它给选中线、进度、焦点。
-  /// 我们用主题色（品牌粉），但只在关键状态上用。
+  /// 主题色由用户选择的种子生成（默认品牌粉），只在关键状态上用。
   static Color accent(ColorScheme scheme) => scheme.primary;
 
   /// 次级文字
   static Color muted(ColorScheme scheme) => scheme.onSurfaceVariant;
 
-  /// 分隔线
-  static Color line(ColorScheme scheme) =>
-      scheme.outlineVariant.withValues(alpha: 0.6);
+  /// 分隔线（Rhine line.default，由电视端 outlineVariant 统一给出）
+  static Color line(ColorScheme scheme) => scheme.outlineVariant;
 
   /// 面板底色：比页面底色稍亮/稍暗一档，形成"纸面"层次
   static Color panel(ColorScheme scheme) => scheme.surfaceContainerLow;
@@ -157,7 +156,7 @@ class FloraStructureLine extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height: FloraTokens.structureLine,
-      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.85),
+      color: Theme.of(context).colorScheme.onSurface,
     );
   }
 }

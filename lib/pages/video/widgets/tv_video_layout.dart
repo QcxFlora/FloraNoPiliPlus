@@ -1,155 +1,314 @@
+import 'dart:math' as math;
+
+import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 电视端页面尺寸：**统一常量，不随设备/分辨率放大**（小 UI 大内容）。
-///
-/// 布局结构可以按端分叉，但尺寸只能从这里取，
-/// 不要写 `PlatformUtils.isTv ? <数字> : <数字>` 这种按设备改尺寸的写法。
 abstract final class TvLayoutSpec {
-  /// 左栏播放器目标占宽（需求：65%~70%，取 67%）。
   static const double playerWidthRatio = 0.67;
-
-  /// 窗口宽度低于该值（或非电视端）不走两栏，回退原有单栏布局。
   static const double twoColumnMinWidth = 900;
-
-  /// 右栏最小可用宽度；再窄就把播放器撑满，避免右栏被挤成一条缝。
   static const double minRightPanelWidth = 280;
+  static const pageInset = EdgeInsets.all(FloraTokens.sp3);
 }
 
-/// 电视端两栏骨架：左播放器（16:9）+ 右信息栏。
-///
-/// 只负责「摆放」，不掺页面业务逻辑；宽度由调用方按 [TvLayoutSpec] 算好传入
-/// （播放器宽度本身按 16:9 推导），不做任何设备缩放。
-class TvTwoColumnLayout extends StatelessWidget {
-  const TvTwoColumnLayout({
+/// 宽屏把播放器和简介放在同一栏。窄屏将选集和推荐接在简介后。
+class TvVideoLayout extends StatelessWidget {
+  const TvVideoLayout({
     super.key,
-    required this.playerWidth,
-    required this.playerHeight,
-    required this.rightWidth,
-    required this.rightHeight,
-    required this.player,
-    this.right,
+    required this.playerBuilder,
+    required this.details,
+    required this.sidebar,
+    this.onRelatedScroll,
   });
 
-  final double playerWidth;
-  final double playerHeight;
-  final double rightWidth;
-  final double rightHeight;
-  final Widget player;
+  final Widget Function(double width, double height) playerBuilder;
+  final List<Widget> details;
+  final List<Widget> sidebar;
 
-  /// 右栏；为 null 时（全屏播放）只显示播放器。
-  final Widget? right;
+  /// 「选集 + 相关推荐」所在那个滚动视图的滚动通知。
+  ///
+  /// 宽屏是右侧栏，窄屏是左侧同一条自然滚动；页面用它做触底加载，
+  /// 不需要把 ScrollController 从布局里漏出去。
+  final bool Function(ScrollNotification notification)? onRelatedScroll;
 
   @override
   Widget build(BuildContext context) {
-    final Widget? right = this.right;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: playerWidth,
-          height: playerHeight,
-          child: player,
-        ),
-        if (right != null)
-          SizedBox(
-            width: rightWidth,
-            height: rightHeight,
-            child: right,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = math.max(
+          0.0,
+          constraints.maxWidth - TvLayoutSpec.pageInset.horizontal,
+        );
+        final twoColumn =
+            sidebar.isNotEmpty &&
+            constraints.maxWidth >= TvLayoutSpec.twoColumnMinWidth;
+        final playerWidth = twoColumn
+            ? math.min(
+                width * TvLayoutSpec.playerWidthRatio,
+                width - TvLayoutSpec.minRightPanelWidth - FloraTokens.sp5,
+              )
+            : width;
+        final playerHeight = playerWidth / Style.aspectRatio16x9;
+        final player = SliverToBoxAdapter(
+          child: SizedBox(
+            width: playerWidth,
+            height: playerHeight,
+            child: playerBuilder(playerWidth, playerHeight),
           ),
-      ],
+        );
+
+        Widget scrollView(
+          String id,
+          List<Widget> slivers, {
+          bool Function(ScrollNotification notification)? onScroll,
+        }) {
+          final view = CustomScrollView(
+            key: PageStorageKey(id),
+            primary: false,
+            slivers: slivers,
+          );
+          if (onScroll == null) return view;
+          return NotificationListener<ScrollNotification>(
+            onNotification: onScroll,
+            child: view,
+          );
+        }
+
+        return Padding(
+          padding: TvLayoutSpec.pageInset,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: playerWidth,
+                child: scrollView(
+                  'tvVideoDetails',
+                  [
+                    player,
+                    ...details,
+                    if (!twoColumn) ...sidebar,
+                  ],
+                  onScroll: twoColumn ? null : onRelatedScroll,
+                ),
+              ),
+              if (twoColumn) ...[
+                VerticalDivider(
+                  width: FloraTokens.sp5,
+                  thickness: FloraTokens.hairline,
+                  color: FloraTokens.line(ColorScheme.of(context)),
+                ),
+                Expanded(
+                  child: scrollView(
+                    'tvVideoSidebar',
+                    sidebar,
+                    onScroll: onRelatedScroll,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }
 
-/// 右栏焦点守卫 + 独立焦点域。
-///
-/// 播放器整页被 PlayerFocus（player_focus.dart）包了一层，它的 Actions 把
-/// DirectionalFocusIntent / ActivateIntent 都映射成「播放器动作」，Focus 的
-/// onKeyEvent 也把方向键收走做快进/音量。所以右栏必须自己接管，否则焦点进了右栏
-/// 就再也动不了、遥控器也点不响按钮：
-/// - 左：交回播放器（对应「向左回播放器」）；
-/// - 右 / 上 / 下：在本域内按几何方向遍历；
-/// - 确定：重新派发 ActivateIntent，让右栏里的按钮/卡片正常触发；
-/// - 其它键（返回等）不拦截，交给系统。
-///
-/// 传入的 [scopeNode] 用于「进右栏时聚焦右栏第一项」，
-/// 由页面在 [TvLayoutSpec] 两栏模式下主动调用 [FocusScopeNode.nextFocus]。
-class TvRightPanelFocusGuard extends StatelessWidget {
-  const TvRightPanelFocusGuard({
+class TvVideoSection extends StatelessWidget {
+  const TvVideoSection({super.key, required this.en, required this.zh});
+
+  final String en;
+  final String zh;
+
+  @override
+  Widget build(BuildContext context) => SliverToBoxAdapter(
+    child: Column(
+      spacing: FloraTokens.sp2,
+      children: [
+        FloraSectionLabel(en: en, zh: zh),
+        const FloraStructureLine(),
+      ],
+    ),
+  );
+}
+
+/// 三个相邻操作在窄栏时作为一组换行，评论始终紧接收藏。
+class TvVideoActions extends StatelessWidget {
+  const TvVideoActions({
     super.key,
-    required this.scopeNode,
-    required this.onExitToPlayer,
-    required this.child,
+    required this.favorite,
+    required this.comment,
+    required this.watchLater,
+    this.leading = const [],
+    this.trailing = const [],
   });
 
-  /// 右栏独立焦点域（页面持有，便于从播放器主动把焦点交进来）
-  final FocusScopeNode scopeNode;
+  final Widget favorite;
+  final Widget? comment;
+  final Widget watchLater;
+  final List<Widget> leading;
+  final List<Widget> trailing;
 
-  /// 从右栏回到播放器的回调。
-  final VoidCallback onExitToPlayer;
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: FloraTokens.sp2,
+    runSpacing: FloraTokens.sp2,
+    children: [
+      ...leading,
+      Wrap(
+        spacing: FloraTokens.sp2,
+        runSpacing: FloraTokens.sp2,
+        children: [favorite, ?comment, watchLater],
+      ),
+      ...trailing,
+    ],
+  );
+}
 
-  final Widget child;
+/// 扁平操作按钮，允许较窄的页面自动换行而不缩小按键尺寸。
+class TvVideoAction extends StatelessWidget {
+  const TvVideoAction({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.detail,
+    this.selected = false,
+    this.focusNode,
+    this.onLongPress,
+  });
+
+  final String label;
+  final String? detail;
+  final bool selected;
+  final FocusNode? focusNode;
+  final VoidCallback? onPressed;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
-    return FocusScope(
-      node: scopeNode,
-      child: Actions(
-        actions: <Type, Action<Intent>>{
-          // 手机测试包的虚拟遥控器发的是 Intent（不是按键事件），
-          // 这里必须拦下方向 Intent，否则会被外层 PlayerFocus 当成「快进/调音量」。
-          DirectionalFocusIntent: CallbackAction<DirectionalFocusIntent>(
-            onInvoke: (intent) {
-              FocusManager.instance.primaryFocus?.focusInDirection(
-                intent.direction,
-              );
-              return null;
-            },
-          ),
-        },
-        child: Focus(
-          // 守卫自身不占焦点、不参与遍历，只作为祖先接收冒泡上来的按键
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: (node, event) {
-            if (event is! KeyDownEvent) {
-              return KeyEventResult.ignored;
-            }
-            final LogicalKeyboardKey key = event.logicalKey;
-            if (key == LogicalKeyboardKey.arrowLeft) {
-              onExitToPlayer();
-              return KeyEventResult.handled;
-            }
-            if (key == LogicalKeyboardKey.enter ||
-                key == LogicalKeyboardKey.select ||
-                key == LogicalKeyboardKey.gameButtonA) {
-              final BuildContext? focusContext =
-                  FocusManager.instance.primaryFocus?.context;
-              if (focusContext == null) {
-                return KeyEventResult.ignored;
-              }
-              Actions.invoke(focusContext, const ActivateIntent());
-              return KeyEventResult.handled;
-            }
-            final TraversalDirection? direction;
-            if (key == LogicalKeyboardKey.arrowRight) {
-              direction = TraversalDirection.right;
-            } else if (key == LogicalKeyboardKey.arrowUp) {
-              direction = TraversalDirection.up;
-            } else if (key == LogicalKeyboardKey.arrowDown) {
-              direction = TraversalDirection.down;
-            } else {
-              direction = null;
-            }
-            if (direction == null) {
-              return KeyEventResult.ignored;
-            }
-            FocusManager.instance.primaryFocus?.focusInDirection(direction);
-            return KeyEventResult.handled;
-          },
-          child: child,
+    final scheme = ColorScheme.of(context);
+    return OutlinedButton(
+      focusNode: focusNode,
+      onPressed: onPressed,
+      onLongPress: onLongPress,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: selected ? scheme.primary : scheme.onSurface,
+        minimumSize: const Size(0, FloraTokens.buttonHeight),
+        padding: const EdgeInsets.symmetric(
+          horizontal: FloraTokens.sp3,
+          vertical: FloraTokens.sp2,
         ),
+        shape: const RoundedRectangleBorder(),
+        side: BorderSide(
+          color: selected ? scheme.primary : FloraTokens.line(scheme),
+        ),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        // 只改字号，字族/字重/字距都从主题 label 继承：写死 const TextStyle
+        // 会把主题字族丢掉，内置字库（HarmonyOS Sans SC）下就退回系统字甚至方块。
+        textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+          fontSize: FloraTokens.fontContentSmall,
+        ),
+      ),
+      child: Text(detail == null ? label : '$label  $detail'),
+    );
+  }
+}
+
+TraversalDirection? _arrowDirection(LogicalKeyboardKey key) => switch (key) {
+  LogicalKeyboardKey.arrowLeft => TraversalDirection.left,
+  LogicalKeyboardKey.arrowRight => TraversalDirection.right,
+  LogicalKeyboardKey.arrowUp => TraversalDirection.up,
+  LogicalKeyboardKey.arrowDown => TraversalDirection.down,
+  _ => null,
+};
+
+bool _isBackKey(LogicalKeyboardKey key) =>
+    key == LogicalKeyboardKey.escape ||
+    key == LogicalKeyboardKey.browserBack ||
+    key == LogicalKeyboardKey.goBack ||
+    key == LogicalKeyboardKey.gameButtonB;
+
+bool _isOkKey(LogicalKeyboardKey key) =>
+    key == LogicalKeyboardKey.enter ||
+    key == LogicalKeyboardKey.numpadEnter ||
+    key == LogicalKeyboardKey.select ||
+    key == LogicalKeyboardKey.gameButtonA ||
+    key == LogicalKeyboardKey.space;
+
+/// TV 模态弹层有自己的焦点域，实体按键和虚拟遥控器的 Intent 共用遍历。
+class TvPanelFocusShell extends StatefulWidget {
+  const TvPanelFocusShell({
+    super.key,
+    required this.onClose,
+    required this.child,
+    this.autofocus = true,
+  });
+
+  final VoidCallback onClose;
+  final Widget child;
+  final bool autofocus;
+
+  @override
+  State<TvPanelFocusShell> createState() => _TvPanelFocusShellState();
+}
+
+class _TvPanelFocusShellState extends State<TvPanelFocusShell> {
+  final _scope = FocusScopeNode(debugLabel: 'tvVideoPanel');
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autofocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scope.focusedChild == null) _scope.nextFocus();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _scope.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Actions(
+      actions: <Type, Action<Intent>>{
+        DirectionalFocusIntent: CallbackAction<DirectionalFocusIntent>(
+          onInvoke: (intent) {
+            FocusManager.instance.primaryFocus?.focusInDirection(
+              intent.direction,
+            );
+            return null;
+          },
+        ),
+      },
+      child: FocusScope(
+        node: _scope,
+        onKeyEvent: (node, event) {
+          final key = event.logicalKey;
+          if (_isBackKey(key)) {
+            if (event is KeyDownEvent) widget.onClose();
+            return KeyEventResult.handled;
+          }
+          final direction = _arrowDirection(key);
+          if (direction != null) {
+            if (event is KeyDownEvent || event is KeyRepeatEvent) {
+              FocusManager.instance.primaryFocus?.focusInDirection(direction);
+            }
+            return KeyEventResult.handled;
+          }
+          if (_isOkKey(key)) {
+            final focus = FocusManager.instance.primaryFocus?.context;
+            if (event is KeyDownEvent && focus != null) {
+              Actions.maybeInvoke(focus, const ActivateIntent());
+            }
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: widget.child,
       ),
     );
   }

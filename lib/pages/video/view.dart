@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
+import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
@@ -41,6 +42,7 @@ import 'package:PiliPlus/pages/video/introduction/ugc/widgets/season.dart'
     as ugc;
 import 'package:PiliPlus/pages/video/member/controller.dart';
 import 'package:PiliPlus/pages/video/member/view.dart';
+import 'package:PiliPlus/pages/video/related/controller.dart';
 import 'package:PiliPlus/pages/video/related/view.dart';
 import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/pages/video/reply/view.dart';
@@ -48,6 +50,9 @@ import 'package:PiliPlus/pages/video/view_point/view.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/pages/video/widgets/intro_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/player_focus.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_episode_strip.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_related_scroll.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_video_sidebar.dart';
 import 'package:PiliPlus/pages/video/widgets/tv_player_controls.dart';
 import 'package:PiliPlus/pages/video/widgets/tv_video_layout.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
@@ -69,6 +74,7 @@ import 'package:PiliPlus/utils/mobile_observer.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
@@ -102,9 +108,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   /// 电视端播放器焦点节点：进入页面后主动聚焦，遥控器方向键不会落到页面小控件上
   final FocusNode tvPlayerFocusNode = FocusNode(debugLabel: 'tvPlayerFocus');
 
-  /// 电视端两栏布局：右栏独立焦点域，从播放器按右键时把焦点交进这里
-  final FocusScopeNode tvRightPanelScope =
-      FocusScopeNode(debugLabel: 'tvRightPanel');
+  final FocusNode _tvCommentFocus = FocusNode(debugLabel: 'tvVideoComments');
+  bool _tvCommentsOpen = false;
+
+  /// 触底续批：判定/帧后调度集中在 [TvRelatedScrollTrigger]，
+  /// 生产与测试共用同一段逻辑。
+  late final TvRelatedScrollTrigger _tvRelatedScrollTrigger =
+      TvRelatedScrollTrigger(onLoadMore: _loadMoreTvRelated);
 
   // intro ctr
   late final CommonIntroController introController;
@@ -185,8 +195,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     if (PlatformUtils.isTv) {
       // 电视端：进页面后主动把焦点交给播放器，避免遥控器方向键落在页面里的小控件上
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && tvPlayerFocusNode.context != null) {
-          tvPlayerFocusNode.requestFocus();
+        if (!mounted) return;
+        tvFocusPlayer();
+        if (videoDetailController.args.containsKey(rootRpIdKey)) {
+          _showTvComments();
         }
       });
     }
@@ -194,12 +206,31 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   // 获取视频资源，初始化播放器
   void videoSourceInit() {
-    videoDetailController.queryVideoUrl(autoFullScreenFlag: true);
+    final isTv = PlatformUtils.isTv;
+    final directPlayback =
+        isTv && videoDetailController.args['autoFullScreen'] == true;
+    if (directPlayback) videoDetailController.autoPlay = true;
+
+    // TV 短按停留在详情；长按是本次入口的明确请求，不受自动全屏偏好限制。
+    final initialization = videoDetailController.queryVideoUrl(
+      autoFullScreenFlag: !isTv,
+    );
     if (videoDetailController.autoPlay) {
       plPlayerController = videoDetailController.plPlayerController;
       plPlayerController!
         ..addStatusLister(playerListener)
         ..addPositionListener(positionListener);
+    }
+    if (directPlayback) {
+      initialization.then((_) {
+        if (mounted &&
+            isShowing &&
+            ModalRoute.isCurrentOf(context) == true &&
+            videoDetailController.videoState.value &&
+            !isFullScreen) {
+          plPlayerController!.triggerFullScreen(status: true);
+        }
+      });
     }
   }
 
@@ -360,7 +391,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       ?..removeStatusLister(playerListener)
       ..removePositionListener(positionListener);
     tvPlayerFocusNode.dispose();
-    tvRightPanelScope.dispose();
+    _tvCommentFocus.dispose();
 
     Get.delete<HorizontalMemberPageController>(
       tag: videoDetailController.heroTag,
@@ -849,97 +880,285 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     );
   }
 
-  /// 电视端：B 站网页版式的横屏两栏布局（左播放器 + 右信息栏）。
-  ///
-  /// - 左栏 16:9，占宽 [TvLayoutSpec.playerWidthRatio]（65%~70%），
-  ///   屏幕太扁时按高度反推宽度，保证播放器不被压扁；
-  /// - 右栏 = 标题 / UP 主 / 操作按钮 / 简介摘要 / 选集或相关推荐入口，
-  ///   评论收进 Tab（见 [tvRightPanel]），一进页面不会被几百条评论抢焦点；
-  /// - 所有尺寸来自 [TvLayoutSpec]，**不按设备放大**（小 UI 大内容）；
-  /// - 只有「电视端 + 横屏 + 宽 >= [TvLayoutSpec.twoColumnMinWidth]」才会走到这里，
-  ///   其它情况仍旧走原有单栏/横屏布局，原行为一行不改。
-  Widget get childWhenTv {
-    return Obx(() {
-      final bool fullScreen = isFullScreen;
-      // 页面 body 的可用高度：非全屏时 SimpleAppBar 高度就是 padding.top
-      final double availableHeight =
-          fullScreen ? maxHeight : maxHeight - padding.top;
-      // 16:9 高度约束反推出的最大宽度（屏幕太扁时以高度为准，避免播放器被压扁）
-      final double widthByHeight = availableHeight * Style.aspectRatio16x9;
-      final double videoWidth = fullScreen
-          ? maxWidth
-          : min(maxWidth * TvLayoutSpec.playerWidthRatio, widthByHeight);
-      final double videoHeight = fullScreen
-          ? availableHeight
-          : videoWidth / Style.aspectRatio16x9;
-      final double rightWidth = maxWidth - videoWidth - padding.horizontal;
-      final bool showRight =
-          !fullScreen && rightWidth >= TvLayoutSpec.minRightPanelWidth;
-      return SimpleScaffold(
-        appBar: removeAppBar(fullScreen)
-            ? null
-            : SimpleAppBar(
-                height: padding.top,
-                brightness: colorScheme.brightness,
+  Widget get childWhenTv => Obx(() {
+    final fullScreen = isFullScreen;
+    final appBar = removeAppBar(fullScreen)
+        ? null
+        : SimpleAppBar(height: padding.top, brightness: colorScheme.brightness);
+
+    return SimpleScaffold(
+      appBar: appBar,
+      body: MiniScaffold(
+        key: videoDetailController.childKey,
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            if (fullScreen) {
+              return _tvPlayer(constraints.maxWidth, constraints.maxHeight);
+            }
+            return Padding(
+              padding: padding.copyWith(top: 0),
+              child: TvVideoLayout(
+                playerBuilder: _tvPlayer,
+                details: [_tvIntro()],
+                sidebar: _tvSidebar(),
+                onRelatedScroll: _tvRelatedScrollTrigger.handle,
               ),
-        body: Padding(
-          padding: fullScreen
-              ? EdgeInsets.zero
-              : padding.copyWith(top: 0, bottom: 0),
-          child: TvTwoColumnLayout(
-            playerWidth: videoWidth,
-            playerHeight: videoHeight,
-            rightWidth: rightWidth,
-            rightHeight: availableHeight,
-            player: videoPlayer(width: videoWidth, height: videoHeight),
-            right: showRight ? tvRightPanel(width: rightWidth) : null,
+            );
+          },
+        ),
+      ),
+    );
+  });
+
+  Widget _tvPlayer(double width, double height) {
+    final player = videoPlayer(width: width, height: height);
+    if (!videoDetailController.plPlayerController.keyboardControl) {
+      return Focus(focusNode: tvPlayerFocusNode, child: player);
+    }
+    return _withPlayerFocus(player, tvPage: true);
+  }
+
+  Widget _tvIntro() {
+    if (videoDetailController.isFileSource) {
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: FloraTokens.sp4),
+          child: Obx(
+            () => Text(
+              localIntroController.videoDetail.value.title ?? '离线视频',
+              style: const TextStyle(fontSize: FloraTokens.fontSection),
+            ),
           ),
         ),
       );
-    });
+    }
+    if (videoDetailController.isUgc) {
+      return UgcIntroPanel(
+        key: videoIntroKey,
+        heroTag: heroTag,
+        showAiBottomSheet: showAiBottomSheet,
+        showEpisodes: showEpisodes,
+        onShowMemberPage: onShowMemberPage,
+        isPortrait: isPortrait,
+        isHorizontal: !isPortrait,
+        tvLayout: true,
+        tvComment: _tvCommentButton,
+      );
+    }
+    return PgcIntroPage(
+      key: videoIntroKey,
+      heroTag: heroTag,
+      showEpisodes: showEpisodes,
+      showIntroDetail: showIntroDetail,
+      maxWidth: maxWidth,
+      isPortrait: isPortrait,
+      tvLayout: true,
+      tvComment: _tvCommentButton,
+    );
   }
 
-  /// 电视端右栏：顶部 Tab 栏 + 「简介 / 评论 / 播放列表」。
+  /// TV 详情右栏（窄屏则是同一条自然滚动）的内容顺序：
+  /// 可直接选择的选集在上，相关推荐在下，保持一条单列流。
+  List<Widget> _tvSidebar() {
+    if (videoDetailController.isFileSource) {
+      return [
+        const TvVideoSection(en: 'OFFLINE', zh: '离线视频'),
+        LocalIntroPanel(key: videoRelatedKey, heroTag: heroTag),
+      ];
+    }
+    if (videoDetailController.isUgc) {
+      return [
+        TvVideoSidebar(
+          episodes: _tvUgcEpisodeSection(),
+          related: videoDetailController.showRelatedVideo
+              ? [
+                  const TvVideoSection(en: 'RELATED', zh: '相关推荐'),
+                  RelatedVideoPanel(
+                    key: videoRelatedKey,
+                    heroTag: heroTag,
+                    tvLayout: true,
+                  ),
+                ]
+              : const [],
+        ),
+      ];
+    }
+    // PGC：现有数据路径没有可用的相关推荐，只保留真实选集，不伪造。
+    return [TvVideoSidebar(episodes: _tvPgcEpisodeSection())];
+  }
+
+  /// 分P / 合集当前节的「可直接选择」选集条。
   ///
-  /// 评论收进 Tab；Tab 栏不显示「发弹幕」与弹幕开关等小 IconButton（遥控器用不上）。
-  Widget tvRightPanel({required double width}) {
-    return TvRightPanelFocusGuard(
-      scopeNode: tvRightPanelScope,
-      onExitToPlayer: tvFocusPlayer,
-      child: MiniScaffold(
-        key: videoDetailController.childKey,
-        body: Column(
+  /// 竖条只占一行高度，横向可聚焦；按 OK 直接切集，不再先弹窗。
+  /// 完整列表（倒序、花絮等）仍可从右侧「全部」进入原来的真实弹层。
+  Widget _tvUgcEpisodeSection() => Obx(() {
+    final detail = ugcIntroController.videoDetail.value;
+    if (!detail.hasSeasonOrParts && !videoDetailController.isPlayAll) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
+    final currentCid = videoDetailController.cid.value;
+    final entries = <TvEpisodeEntry>[];
+    var initialIndex = 0;
+    final bool fromSeason = detail.hasSeason;
+    if (fromSeason) {
+      final sections = detail.ugcSeason?.sections;
+      if (sections != null && sections.isNotEmpty) {
+        final sectionIndex = ugcIntroController.sectionIndex
+            .clamp(0, sections.length - 1)
+            .toInt();
+        final episodes = sections[sectionIndex].episodes ?? const [];
+        final found = episodes.indexWhere((e) => e.cid == currentCid);
+        if (found > 0) initialIndex = found;
+        for (var i = 0; i < episodes.length; i++) {
+          final episode = episodes[i];
+          entries.add(
+            TvEpisodeEntry(
+              label: '${i + 1}',
+              selected: episode.cid == currentCid,
+              onSelected: () => ugcIntroController.onChangeEpisode(episode),
+            ),
+          );
+        }
+      }
+    } else if (detail.hasParts) {
+      final pages = detail.pages!;
+      initialIndex = ugcIntroController.partIndex
+          .clamp(0, pages.length - 1)
+          .toInt();
+      for (var i = 0; i < pages.length; i++) {
+        final part = pages[i];
+        entries.add(
+          TvEpisodeEntry(
+            label: 'P${i + 1}',
+            selected: part.cid == currentCid,
+            onSelected: () => ugcIntroController.onChangeEpisode(part),
+          ),
+        );
+      }
+    }
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: FloraTokens.sp4),
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: FloraTokens.sp2,
           children: [
-            buildTabBar(showActions: false),
-            Expanded(
-              child: tabBarView(
-                controller: videoDetailController.tabCtr,
-                children: [
-                  videoIntro(width: width, height: maxHeight),
-                  if (videoDetailController.showReply) videoReplyPanel(),
-                  if (_shouldShowSeasonPanel) seasonPanel,
-                ],
+            FloraSectionLabel(
+              en: 'EPISODES',
+              zh: '选集',
+              trailing: TvVideoAction(
+                label: '全部',
+                onPressed: entries.isEmpty
+                    ? null
+                    : () => showEpisodes(
+                        type: fromSeason ? .season : .part,
+                      ),
               ),
             ),
+            const FloraStructureLine(),
+            if (fromSeason)
+              ugc.SeasonPanel(
+                showEpisodes: showEpisodes,
+                ugcIntroController: ugcIntroController,
+              ),
+            if (entries.isNotEmpty)
+              TvEpisodeStrip(entries: entries, initialIndex: initialIndex),
+            if (videoDetailController.isPlayAll)
+              TvVideoAction(
+                label: videoDetailController.watchLaterTitle,
+                onPressed: showEpisodes,
+              ),
           ],
         ),
       ),
     );
+  });
+
+  /// 番剧/影视的「可直接选择」选集条。
+  Widget _tvPgcEpisodeSection() => Obx(() {
+    final item = pgcIntroController.pgcItem;
+    if (!item.hasEpisodesOrSeasons && !item.hasSections) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
+    final currentCid = videoDetailController.cid.value;
+    final bool useSection =
+        pgcIntroController.episodeType == .section && item.hasSections;
+    final episodes = useSection
+        ? (item.sections![pgcIntroController.sectionIndex].episodes ?? const [])
+        : (item.episodes ?? const []);
+    final entries = <TvEpisodeEntry>[];
+    var initialIndex = 0;
+    for (var i = 0; i < episodes.length; i++) {
+      final episode = episodes[i];
+      final selected = episode.cid == currentCid;
+      if (selected) initialIndex = i;
+      entries.add(
+        TvEpisodeEntry(
+          label: episode.title ?? episode.longTitle ?? '${i + 1}',
+          selected: selected,
+          onSelected: () => pgcIntroController.onChangeEpisode(
+            episode,
+            episodeType: useSection ? .section : .episode,
+          ),
+        ),
+      );
+    }
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: FloraTokens.sp4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: FloraTokens.sp2,
+          children: [
+            FloraSectionLabel(
+              en: 'EPISODES',
+              zh: '选集',
+              trailing: TvVideoAction(
+                label: '全部',
+                onPressed: () => showEpisodes(
+                  type: .pgc,
+                  episodeType: useSection ? .section : .episode,
+                ),
+              ),
+            ),
+            const FloraStructureLine(),
+            if (item.hasSeasons)
+              pgc.SeasonPanel(
+                pgcController: pgcIntroController,
+                onSeasonChanged: () {
+                  if (mounted) setState(() {});
+                },
+              ),
+            if (entries.isNotEmpty)
+              TvEpisodeStrip(entries: entries, initialIndex: initialIndex),
+          ],
+        ),
+      ),
+    );
+  });
+
+  /// 真正取下一批：首批没成功、上次续批失败、已到底都由
+  /// [RelatedController.loadMore] 的显式 guard 挡掉，滚动不会自动重试。
+  void _loadMoreTvRelated() {
+    if (!mounted || !videoDetailController.showRelatedVideo) return;
+    if (Get.isRegistered<RelatedController>(tag: heroTag)) {
+      Get.find<RelatedController>(tag: heroTag).loadMore();
+    }
   }
 
-  /// 电视端：焦点从播放器挪到右栏（对应「向右进右栏」）。
-  void tvFocusRightPanel() {
-    if (!mounted) return;
-    // 右栏还没有焦点时，nextFocus 会聚焦右栏内第一个可聚焦项（Tab 栏）；
-    // 之后按 ↑/↓/→ 由 TvRightPanelFocusGuard 接管，← 回到播放器
-    tvRightPanelScope.nextFocus();
-  }
+  bool _tvNavigateRight() =>
+      !isFullScreen &&
+      (tvPlayerFocusNode.focusInDirection(TraversalDirection.right) ||
+          _tvNavigateDown());
 
-  /// 电视端：右栏任意位置按 ← 回到播放器（对应「向左回播放器」）。
+  bool _tvNavigateDown() =>
+      !isFullScreen &&
+      tvPlayerFocusNode.focusInDirection(TraversalDirection.down);
+
   void tvFocusPlayer() {
-    if (!mounted) return;
-    tvPlayerFocusNode.requestFocus();
+    if (mounted && tvPlayerFocusNode.context != null) {
+      tvPlayerFocusNode.requestFocus();
+    }
   }
 
   Widget childWhenDisabledLandscapeInner(bool isFullScreen) {
@@ -1209,45 +1428,49 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
             height: kToolbarHeight,
             child: Row(
               children: [
-                SizedBox(
-                  width: 42,
-                  height: 34,
-                  child: IconButton(
-                    tooltip: '返回',
-                    icon: const Icon(
-                      FontAwesomeIcons.arrowLeft,
-                      size: 15,
-                      color: Colors.white,
-                      shadows: [
-                        Shadow(
-                          blurRadius: 1.5,
-                          color: Colors.black,
-                        ),
-                      ],
+                // 电视端不出现屏幕返回/返回主页箭头：Back 走遥控器，
+                // 全屏缩退仍由播放器控制层 / onPopInvokedWithResult 负责。
+                if (!PlatformUtils.isTv) ...[
+                  SizedBox(
+                    width: 42,
+                    height: 34,
+                    child: IconButton(
+                      tooltip: '返回',
+                      icon: const Icon(
+                        FontAwesomeIcons.arrowLeft,
+                        size: 15,
+                        color: Colors.white,
+                        shadows: [
+                          Shadow(
+                            blurRadius: 1.5,
+                            color: Colors.black,
+                          ),
+                        ],
+                      ),
+                      onPressed: Get.back,
                     ),
-                    onPressed: Get.back,
                   ),
-                ),
-                SizedBox(
-                  width: 42,
-                  height: 34,
-                  child: IconButton(
-                    tooltip: '返回主页',
-                    icon: const Icon(
-                      FontAwesomeIcons.house,
-                      size: 15,
-                      color: Colors.white,
-                      shadows: [
-                        Shadow(
-                          blurRadius: 1.5,
-                          color: Colors.black,
-                        ),
-                      ],
+                  SizedBox(
+                    width: 42,
+                    height: 34,
+                    child: IconButton(
+                      tooltip: '返回主页',
+                      icon: const Icon(
+                        FontAwesomeIcons.house,
+                        size: 15,
+                        color: Colors.white,
+                        shadows: [
+                          Shadow(
+                            blurRadius: 1.5,
+                            color: Colors.black,
+                          ),
+                        ],
+                      ),
+                      onPressed:
+                          videoDetailController.plPlayerController.onCloseAll,
                     ),
-                    onPressed:
-                        videoDetailController.plPlayerController.onCloseAll,
                   ),
-                ),
+                ],
                 const Spacer(),
                 _moreBtn(
                   Colors.white,
@@ -1369,9 +1592,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                   ? TvPlayerControls(
                       key: tvControlsKey,
                       controller: videoDetailController.plPlayerController,
-                      onExit: tvOnExit,
                       onEpisodes: showEpisodes,
                       onQuality: tvOnQuality,
+                      onDanmakuSettings: () =>
+                          (videoDetailController.headerCtrKey.currentState
+                                  as HeaderControlState?)
+                              ?.showSetDanmaku(),
                     )
                   : null,
             ),
@@ -1383,19 +1609,6 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   /// 电视端：遥控器菜单键 -> 展开/收起大号覆盖控制层，并把焦点移入/移出
   void tvOnMenu() => tvControlsKey.currentState?.toggleAndFocus();
-
-  /// 电视端：控制层「退出」-> 全屏时先退出全屏，否则返回上一页
-  void tvOnExit() {
-    final ctr = videoDetailController.plPlayerController;
-    if (ctr.isFullScreen.value) {
-      if (ctr.controlsLock.value) {
-        ctr.onLockControl(false);
-      }
-      ctr.triggerFullScreen(status: false);
-    } else {
-      Navigator.of(context).maybePop();
-    }
-  }
 
   /// 电视端：控制层「清晰度」-> 在可用清晰度之间循环切换。
   /// 原 BottomSheet 里的列表项在电视上无法用遥控器点击，所以改成一键切下一档。
@@ -1438,15 +1651,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   @override
   Widget build(BuildContext context) {
     Widget child;
-    // 电视端两栏布局的开关：只认「电视端 + 横屏 + 宽 >= 900」，
-    // 其它情况一律走原来的单栏/横屏分支，原行为一行不改。
-    final bool isTvTwoColumn = PlatformUtils.isTv &&
-        !isPortrait &&
-        maxWidth >= TvLayoutSpec.twoColumnMinWidth;
-    if (videoDetailController.plPlayerController.isPipMode) {
+    final isPipMode = videoDetailController.plPlayerController.isPipMode;
+    if (isPipMode) {
       child = plPlayer(width: maxWidth, height: maxHeight, isPipMode: true);
-    } else if (isTvTwoColumn) {
-      // 电视端：横屏两栏（B 站网页版布局搬上大屏，鼠标换遥控器）。
+    } else if (PlatformUtils.isTv) {
       child = childWhenTv;
     } else if (!videoDetailController.horizontalScreen) {
       child = childWhenDisabled;
@@ -1457,33 +1665,35 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     } else {
       child = childWhenDisabledAlmostSquare;
     }
-    if (videoDetailController.plPlayerController.keyboardControl) {
-      child = PlayerFocus(
-        plPlayerController: videoDetailController.plPlayerController,
-        introController: introController,
-        onSendDanmaku: videoDetailController.showShootDanmakuSheet,
-        canPlay: () {
-          if (videoDetailController.autoPlay) {
-            return true;
-          }
-          handlePlay();
-          return false;
-        },
-        onSkipSegment: videoDetailController.onSkipSegment,
-        // 电视端：播放器吃掉按键后呼出大号控制层；菜单键切换控制层并移交焦点
-        onActivity: PlatformUtils.isTv ? tvOnActivity : null,
-        onMenu: PlatformUtils.isTv ? tvOnMenu : null,
-        focusNode: PlatformUtils.isTv ? tvPlayerFocusNode : null,
-        // 电视端两栏布局下：播放器里短按 → 把焦点移到右栏（对应「向右进右栏」）；
-        // 长按 → 仍是原有倍速。只在两栏真的生效时才传，其它布局短按仍是快进 10 秒。
-        onNavigateRight: isTvTwoColumn ? tvFocusRightPanel : null,
-        child: child,
-      );
+    if (videoDetailController.plPlayerController.keyboardControl &&
+        (!PlatformUtils.isTv || isPipMode)) {
+      child = _withPlayerFocus(child);
     }
     return videoDetailController.plPlayerController.darkVideoPage
         ? Theme(data: theme, child: child)
         : child;
   }
+
+  Widget _withPlayerFocus(Widget child, {bool tvPage = false}) => PlayerFocus(
+    plPlayerController: videoDetailController.plPlayerController,
+    introController: introController,
+    onSendDanmaku: videoDetailController.showShootDanmakuSheet,
+    canPlay: () {
+      if (videoDetailController.autoPlay) {
+        return true;
+      }
+      handlePlay();
+      return false;
+    },
+    onSkipSegment: videoDetailController.onSkipSegment,
+    // 电视端：播放器吃掉按键后呼出大号控制层；菜单键切换控制层并移交焦点
+    onActivity: PlatformUtils.isTv ? tvOnActivity : null,
+    onMenu: PlatformUtils.isTv ? tvOnMenu : null,
+    focusNode: PlatformUtils.isTv ? tvPlayerFocusNode : null,
+    onNavigateRight: tvPage ? _tvNavigateRight : null,
+    onNavigateDown: tvPage ? _tvNavigateDown : null,
+    child: child,
+  );
 
   Widget buildTabBar({
     bool needIndicator = true,
@@ -2034,6 +2244,47 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     heroTag: heroTag,
   );
 
+  Future<void> _showTvComments() async {
+    if (!mounted || !videoDetailController.showReply || _tvCommentsOpen) return;
+    _tvCommentsOpen = true;
+    // 先保存本页路由，await 回来后不再用可能已失效的 context 去查路由。
+    // 评论弹层等退场动画真正结束才清标志、回焦；默认的 popped 在 didPop 就完成，
+    // 若立刻重开会复用同一个 VideoReplyController.scrollController 并叠出第二个列表。
+    final pageRoute = ModalRoute.of(context);
+    try {
+      final panel = TvVideoReplyPanel(child: videoReplyPanel());
+      final route = PageUtils.showVideoBottomSheet(
+        context,
+        waitForTransition: true,
+        child: Theme(data: theme, child: panel),
+      );
+      if (route != null) await route;
+    } finally {
+      _tvCommentsOpen = false;
+      if (mounted && pageRoute?.isCurrent == true) {
+        final button = _tvCommentFocus.context;
+        if (button == null || !button.mounted) {
+          tvFocusPlayer();
+        } else {
+          _tvCommentFocus.requestFocus();
+          Scrollable.ensureVisible(button);
+        }
+      }
+    }
+  }
+
+  Widget? get _tvCommentButton => videoDetailController.showReply
+      ? Obx(() {
+          final count = _videoReplyController.count.value;
+          return TvVideoAction(
+            focusNode: _tvCommentFocus,
+            label: '评论',
+            detail: count < 0 ? null : NumUtils.numFormat(count),
+            onPressed: _showTvComments,
+          );
+        })
+      : null;
+
   // ai总结
   void showAiBottomSheet() {
     videoDetailController.childKey.currentState?.showBottomSheet(
@@ -2061,8 +2312,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       videoDetailController.showMediaListPanel(context);
       return;
     }
-    final isModal = isFullScreen || videoDetailController.showVideoSheet;
-    final child = EpisodePanel(
+    // 电视端统一走模态弹层：返回键能原生关闭，也便于 TvPanelFocusShell 接管按键
+    final isModal =
+        isFullScreen ||
+        videoDetailController.showVideoSheet ||
+        PlatformUtils.isTv;
+    final panel = EpisodePanel(
       type: type,
       episodeType: episodeType,
       isSidePanel: false,
@@ -2070,6 +2325,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       onReverse: () => onReversePlay(isSeason: type == .season),
       introController: introController,
     );
+    // 电视端：包一层遥控器外壳 —— 打开后焦点收进弹层、方向键翻动、返回键关闭
+    final child = PlatformUtils.isTv
+        ? TvPanelFocusShell(
+            onClose: () => Navigator.of(context).maybePop(),
+            child: panel,
+          )
+        : panel;
     if (isModal) {
       PageUtils.showVideoBottomSheet(context, child: child);
     } else {

@@ -10,6 +10,7 @@ import 'package:PiliPlus/common/widgets/dialog/export_import.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/pages/about/font_license.dart';
 import 'package:PiliPlus/services/logger.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
@@ -26,6 +27,7 @@ import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
 class AboutPage extends StatefulWidget {
@@ -89,7 +91,7 @@ class _AboutPageState extends State<AboutPage> {
     final showAppBar = widget.showAppBar;
     final padding = MediaQuery.viewPaddingOf(context);
     return SimpleScaffold(
-      appBar: showAppBar ? AppBar(title: const Text('关于')) : null,
+      appBar: showAppBar ? FloraAppBar(title: const Text('关于')) : null,
       body: ListView(
         padding: EdgeInsets.only(
           left: showAppBar ? padding.left : 0,
@@ -143,10 +145,7 @@ class _AboutPageState extends State<AboutPage> {
                 : () => Utils.copyText(currentVersion),
             title: const Text('当前版本'),
             leading: const Icon(Icons.commit_outlined),
-            trailing: Text(
-              currentVersion,
-              style: subTitleStyle,
-            ),
+            trailing: Text(currentVersion, style: subTitleStyle),
           ),
           ListTile(
             title: Text(
@@ -174,6 +173,17 @@ Commit Hash: ${BuildConfig.commitHash}''',
             leading: const Icon(Icons.code),
             title: const Text('Source Code'),
             subtitle: Text(Constants.sourceCodeUrl, style: subTitleStyle),
+          ),
+          // 自带字库的显著标注与许可协议（HarmonyOS Sans 字体许可要求）
+          ListTile(
+            onTap: () => Get.to(() => const FontLicensePage()),
+            leading: const Icon(Icons.text_fields),
+            title: const Text('字体与许可'),
+            subtitle: Text(
+              'HarmonyOS Sans SC · OpenHarmony 系统字体',
+              style: subTitleStyle,
+            ),
+            trailing: Icon(Icons.arrow_forward, size: 16, color: outline),
           ),
           if (Platform.isAndroid)
             ListTile(
@@ -225,42 +235,42 @@ Commit Hash: ${BuildConfig.commitHash}''',
             leading: const Icon(Icons.delete_outline),
             title: const Text('清除缓存'),
             subtitle: Obx(
-              () => Text(
-                '图片及网络缓存 ${cacheSize.value}',
-                style: subTitleStyle,
+              () => Text('图片及网络缓存 ${cacheSize.value}', style: subTitleStyle),
+            ),
+          ),
+          if (!PlatformUtils.isTv)
+            ListTile(
+              title: const Text('导入/导出登录信息'),
+              leading: const Icon(Icons.import_export_outlined),
+              onTap: () => showImportExportDialog<Map<String, dynamic>>(
+                context,
+                title: '登录信息',
+                localFileName: () => 'account',
+                onExport: () =>
+                    Utils.jsonEncoder.convert(Accounts.account.toMap()),
+                onImport: Accounts.importJsonAccount,
               ),
             ),
-          ),
-          ListTile(
-            title: const Text('导入/导出登录信息'),
-            leading: const Icon(Icons.import_export_outlined),
-            onTap: () => showImportExportDialog<Map<String, dynamic>>(
-              context,
-              title: '登录信息',
-              localFileName: () => 'account',
-              onExport: () =>
-                  Utils.jsonEncoder.convert(Accounts.account.toMap()),
-              onImport: Accounts.importJsonAccount,
+          if (!PlatformUtils.isTv) ...[
+            ListTile(
+              title: const Text('导入/导出设置'),
+              dense: false,
+              leading: const Icon(Icons.import_export_outlined),
+              onTap: () => showImportExportDialog<Map<String, dynamic>>(
+                context,
+                title: '设置',
+                localFileName: () => 'setting_${DeviceUtils.platformName}',
+                onExport: GStorage.exportAllSettings,
+                onImport: GStorage.importAllJsonSettings,
+              ),
             ),
-          ),
-          ListTile(
-            title: const Text('导入/导出设置'),
-            dense: false,
-            leading: const Icon(Icons.import_export_outlined),
-            onTap: () => showImportExportDialog<Map<String, dynamic>>(
-              context,
-              title: '设置',
-              localFileName: () => 'setting_${DeviceUtils.platformName}',
-              onExport: GStorage.exportAllSettings,
-              onImport: GStorage.importAllJsonSettings,
+            ListTile(
+              title: const Text('导入/导出所有数据'),
+              dense: false,
+              leading: const Icon(Icons.archive_outlined),
+              onTap: () => showDataImportExportDialog(context),
             ),
-          ),
-          ListTile(
-            title: const Text('导入/导出所有数据'),
-            dense: false,
-            leading: const Icon(Icons.archive_outlined),
-            onTap: () => showDataImportExportDialog(context),
-          ),
+          ],
           ListTile(
             title: const Text('重置所有设置'),
             leading: const Icon(Icons.settings_backup_restore_outlined),

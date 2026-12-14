@@ -86,7 +86,7 @@ List<SettingsModel> get videoSettings => [
     leading: const Icon(Icons.video_settings_outlined),
     getSubtitle: () =>
         '当前画质：${VideoQuality.fromCode(Pref.defaultVideoQa).desc}',
-    onTap: _showVideoQaDialog,
+    onTap: showVideoQualityDialog,
   ),
   NormalModel(
     title: '蜂窝网络画质',
@@ -247,7 +247,7 @@ Future<void> _showLiveCDNDialog(
   }
 }
 
-Future<void> _showVideoQaDialog(
+Future<void> showVideoQualityDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {

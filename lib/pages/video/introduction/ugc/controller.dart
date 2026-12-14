@@ -570,12 +570,13 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
           videoDetailCtr.cover.value = cover;
         }
 
-        // 重新请求相关视频
+        // 重新请求相关视频（切 bvid 时重置首批/续批与去重集合，
+        // 在途旧回包由 controller 的 generation 丢弃）
         if (videoDetailCtr.plPlayerController.showRelatedVideo) {
           try {
-            Get.find<RelatedController>(tag: heroTag)
-              ..bvid = bvid
-              ..queryData();
+            Get.find<RelatedController>(
+              tag: heroTag,
+            ).switchVideo(bvid);
           } catch (_) {}
         }
 

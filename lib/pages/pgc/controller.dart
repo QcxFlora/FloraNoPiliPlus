@@ -69,23 +69,32 @@ class PgcController
   // timeline
   late Rx<LoadingState<List<TimelineResult>?>> timelineState =
       LoadingState<List<TimelineResult>?>.loading().obs;
+  bool _timelineLoading = false;
 
   Future<void> queryPgcTimeline() async {
-    final res = await Future.wait([
-      PgcHttp.pgcTimeline(types: 1, before: 6, after: 6),
-      PgcHttp.pgcTimeline(types: 4, before: 6, after: 6),
-    ]);
-    final list1 = res.first.dataOrNull;
-    final list2 = res[1].dataOrNull;
-    if (list1 != null &&
-        list2 != null &&
-        list1.isNotEmpty &&
-        list2.isNotEmpty) {
-      for (var i = 0; i < list1.length; i++) {
-        list1[i].addAll(list2[i]);
+    // 初次加载、下拉刷新与顶栏「追番时间表」再次确认都会走到这里：在途时
+    // 直接返回，避免叠加同一份请求。
+    if (_timelineLoading) return;
+    _timelineLoading = true;
+    try {
+      final res = await Future.wait([
+        PgcHttp.pgcTimeline(types: 1, before: 6, after: 6),
+        PgcHttp.pgcTimeline(types: 4, before: 6, after: 6),
+      ]);
+      final list1 = res.first.dataOrNull;
+      final list2 = res[1].dataOrNull;
+      if (list1 != null &&
+          list2 != null &&
+          list1.isNotEmpty &&
+          list2.isNotEmpty) {
+        for (var i = 0; i < list1.length; i++) {
+          list1[i].addAll(list2[i]);
+        }
       }
+      timelineState.value = Success(list1 ?? list2);
+    } finally {
+      _timelineLoading = false;
     }
-    timelineState.value = Success(list1 ?? list2);
   }
 
   // 我的订阅

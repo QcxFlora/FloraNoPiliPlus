@@ -12,6 +12,7 @@ import 'package:PiliPlus/pages/video/reply_reply/view.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/widget_ext.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MatchInfoPage extends StatefulWidget {
@@ -35,7 +36,7 @@ class _MatchInfoPageState extends CommonDynPageState<MatchInfoPage> {
   Widget build(BuildContext context) {
     return fabAnimWrapper(
       child: SimpleScaffold(
-        appBar: AppBar(title: const Text('比赛详情')),
+        appBar: FloraAppBar(title: const Text('比赛详情')),
         body: ViewSafeArea(
           child: refreshIndicator(
             onRefresh: controller.onRefresh,
@@ -77,7 +78,7 @@ class _MatchInfoPageState extends CommonDynPageState<MatchInfoPage> {
   void replyReply(BuildContext context, ReplyInfo replyItem, int? id) {
     Get.to(
       SimpleScaffold(
-        appBar: AppBar(
+        appBar: FloraAppBar(
           title: const Text('评论详情'),
           shape: Border(
             bottom: BorderSide(

@@ -462,45 +462,48 @@ abstract final class PageUtils {
     required Widget child,
     ValueGetter<EdgeInsets>? padding,
     double maxWidth = 500,
+    bool waitForTransition = false,
   }) {
     if (!context.mounted) {
       return null;
     }
-    return Get.key.currentState!.push(
-      PublishRoute(
-        pageBuilder: (context, animation, secondaryAnimation) {
-          final isPortrait = MediaQuery.isPortraitOf(context);
-          return SafeArea(
-            child: CustomFractionallySizedBox(
-              maxWidth: maxWidth,
-              widthFactor: isPortrait ? 1.0 : 0.5,
-              heightFactor: isPortrait ? 0.7 : 1.0,
-              alignment: isPortrait ? .bottomCenter : .centerRight,
-              child: Padding(
-                padding: isPortrait ? padding?.call() ?? .zero : .zero,
-                child: child,
-              ),
+    final route = PublishRoute<void>(
+      pageBuilder: (context, animation, secondaryAnimation) {
+        final isPortrait = MediaQuery.isPortraitOf(context);
+        return SafeArea(
+          child: CustomFractionallySizedBox(
+            maxWidth: maxWidth,
+            widthFactor: isPortrait ? 1.0 : 0.5,
+            heightFactor: isPortrait ? 0.7 : 1.0,
+            alignment: isPortrait ? .bottomCenter : .centerRight,
+            child: Padding(
+              padding: isPortrait ? padding?.call() ?? .zero : .zero,
+              child: child,
             ),
-          );
-        },
-        transitionDuration: const Duration(milliseconds: 350),
-        transitionBuilder: (context, animation, secondaryAnimation, child) {
-          final begin = MediaQuery.isPortraitOf(context)
-              ? const Offset(0.0, 1.0)
-              : const Offset(1.0, 0.0);
-          return SlideTransition(
-            position: animation.drive(
-              Tween<Offset>(
-                begin: begin,
-                end: Offset.zero,
-              ).chain(CurveTween(curve: Curves.easeInOut)),
-            ),
-            child: child,
-          );
-        },
-        settings: RouteSettings(arguments: Get.arguments),
-      ),
+          ),
+        );
+      },
+      transitionDuration: const Duration(milliseconds: 350),
+      transitionBuilder: (context, animation, secondaryAnimation, child) {
+        final begin = MediaQuery.isPortraitOf(context)
+            ? const Offset(0.0, 1.0)
+            : const Offset(1.0, 0.0);
+        return SlideTransition(
+          position: animation.drive(
+            Tween<Offset>(
+              begin: begin,
+              end: Offset.zero,
+            ).chain(CurveTween(curve: Curves.easeInOut)),
+          ),
+          child: child,
+        );
+      },
+      settings: RouteSettings(arguments: Get.arguments),
     );
+    final popped = Get.key.currentState!.push(route);
+    // popped 在 didPop 就完成，早于 350ms 退场动画；需要等真正退场结束的
+    // 调用方传 waitForTransition: true 拿 completed（TransitionRoute.dispose 完成）。
+    return waitForTransition ? route.completed : popped;
   }
 
   static void toLiveRoom(
@@ -556,7 +559,21 @@ abstract final class PageUtils {
     return PageUtils.toDupNamed('/videoV', arguments: arguments, off: off);
   }
 
-  static final _pgcRegex = RegExp(r'(ep|ss)(\d+)');
+  // 只匹配路径段开头的 ep/ss，避免把标题或其它路径片段里的 "ep123" 当成剧集。
+  static final _pgcRegex = RegExp(r'(?:^|/)(ep|ss)(\d+)');
+
+  /// 从真实链接/路径里取 ep/ss。优先看 URI 的 path，查询串不参与匹配；
+  /// 解析不到就返回 null，绝不拼接假 ID。
+  static ({bool isSeason, String id})? parsePgcLink(String uri) {
+    final parsed = Uri.tryParse(uri);
+    final path = parsed != null && parsed.path.isNotEmpty ? parsed.path : uri;
+    final match = _pgcRegex.firstMatch(path);
+    if (match == null) {
+      return null;
+    }
+    return (isSeason: match.group(1) == 'ss', id: match.group(2)!);
+  }
+
   static bool viewPgcFromUri(
     String uri, {
     bool isPgc = true,
@@ -564,11 +581,12 @@ abstract final class PageUtils {
     int? aid,
     bool off = false,
     bool viewLater = false,
+    bool autoFullScreen = false,
   }) {
-    RegExpMatch? match = _pgcRegex.firstMatch(uri);
-    if (match != null) {
-      bool isSeason = match.group(1) == 'ss';
-      String id = match.group(2)!;
+    final pgc = parsePgcLink(uri);
+    if (pgc != null) {
+      final isSeason = pgc.isSeason;
+      final id = pgc.id;
       if (isPgc) {
         viewPgc(
           seasonId: isSeason ? id : null,
@@ -576,6 +594,7 @@ abstract final class PageUtils {
           progress: progress,
           off: off,
           viewLater: viewLater,
+          autoFullScreen: autoFullScreen,
         );
       } else {
         viewPugv(
@@ -585,6 +604,7 @@ abstract final class PageUtils {
           progress: progress,
           off: off,
           viewLater: viewLater,
+          autoFullScreen: autoFullScreen,
         );
       }
       return true;
@@ -614,6 +634,8 @@ abstract final class PageUtils {
     int? progress, // milliseconds
     bool off = false,
     bool viewLater = false,
+    // TV 长按 OK：仍走同一真实剧集入口，拿到 bvid/cid 后直接全屏播放。
+    bool autoFullScreen = false,
   }) async {
     try {
       SmartDialog.showLoading(msg: '资源获取中');
@@ -637,6 +659,7 @@ abstract final class PageUtils {
             extraArguments: {
               'pgcItem': response,
               if (viewLater) 'viewLater': true,
+              if (autoFullScreen) 'autoFullScreen': true,
               'sectionIndex': ?sectionIndex,
             },
             off: off,
@@ -661,6 +684,8 @@ abstract final class PageUtils {
     int? progress, // milliseconds
     bool off = false,
     bool viewLater = false,
+    // 与 viewPgc 一致：TV 长按 OK 直接全屏播放，短按仍进详情。
+    bool autoFullScreen = false,
   }) async {
     try {
       SmartDialog.showLoading(msg: '资源获取中');
@@ -691,6 +716,7 @@ abstract final class PageUtils {
             extraArguments: {
               'pgcItem': response,
               if (viewLater) 'viewLater': true,
+              if (autoFullScreen) 'autoFullScreen': true,
             },
             off: off,
           );

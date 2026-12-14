@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart' hide showTimePicker;
 
 class CreateVotePage extends StatefulWidget {
@@ -55,7 +56,7 @@ class _CreateVotePageState extends State<CreateVotePage> {
       color: theme.colorScheme.outline.withValues(alpha: 0.1),
     );
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         title: Text('${_controller.voteId != null ? '' : '发起'}投票'),
       ),
       body: ListView(

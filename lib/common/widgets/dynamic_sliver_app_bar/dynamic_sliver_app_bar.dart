@@ -25,6 +25,7 @@ import 'package:PiliPlus/common/widgets/only_layout_widget.dart'
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show RenderOpacity, OpacityLayer;
 import 'package:flutter/services.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart'
     hide SliverPersistentHeader, SliverPersistentHeaderDelegate;
 
@@ -128,7 +129,7 @@ class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
       currentExtent: math.max(minExtent, maxExtent - shrinkOffset),
       isScrolledUnder: isScrolledUnder,
       hasLeading: leading != null || automaticallyImplyLeading,
-      child: AppBar(
+      child: FloraAppBar(
         clipBehavior: clipBehavior,
         leading: leading,
         automaticallyImplyLeading: automaticallyImplyLeading,
@@ -206,7 +207,8 @@ class DynamicSliverAppBar extends StatelessWidget {
   const DynamicSliverAppBar.medium({
     super.key,
     this.leading,
-    this.automaticallyImplyLeading = true,
+    // 与 FloraAppBar 同一口径：TV 形态不画屏幕返回键。
+    this.automaticallyImplyLeading = floraImplyBackButton,
     required this.title,
     this.actions,
     this.automaticallyImplyActions = true,

@@ -15,6 +15,7 @@ import 'package:PiliPlus/utils/utils.dart';
 import 'package:catcher_2/catcher_2.dart';
 import 'package:catcher_2/utils/log_printer.dart';
 import 'package:flutter/foundation.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _snackBarDisplayDuration = Duration(seconds: 1);
@@ -107,7 +108,7 @@ class _LogsPageState extends State<LogsPage> {
   Widget build(BuildContext context) {
     final padding = MediaQuery.viewPaddingOf(context);
     return Scaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         title: const Text('日志'),
         actions: [
           PopupMenuButton(

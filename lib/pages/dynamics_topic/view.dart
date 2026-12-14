@@ -33,6 +33,7 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class DynTopicPage extends StatefulWidget {
@@ -176,7 +177,7 @@ class _DynTopicPageState extends State<DynTopicPage>
     LoadingState<TopDetails?> topState,
   ) {
     return switch (topState) {
-      Loading() => const SliverAppBar(),
+      Loading() => const FloraSliverAppBar(),
       Success(:final response) when response != null => DynamicSliverAppBar.medium(
         onPerformLayout: (value) => _controller.appbarOffset =
             value.height - kToolbarHeight - padding.top,
@@ -349,7 +350,7 @@ class _DynTopicPageState extends State<DynTopicPage>
           const SizedBox(width: 4),
         ],
       ),
-      _ => SliverAppBar(
+      _ => FloraSliverAppBar(
         pinned: true,
         title: Text(_controller.topicName),
       ),

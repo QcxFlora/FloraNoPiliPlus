@@ -6,6 +6,7 @@ import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/fav/fav_pgc/list.dart';
+import 'package:PiliPlus/pages/fav/controller_scope.dart';
 import 'package:PiliPlus/pages/fav/pgc/controller.dart';
 import 'package:PiliPlus/pages/fav/pgc/pgc_layout.dart';
 import 'package:PiliPlus/pages/fav/pgc/widget/item.dart';
@@ -29,16 +30,11 @@ class FavPgcChildPage extends StatefulWidget {
 
 class _FavPgcChildPageState extends State<FavPgcChildPage>
     with AutomaticKeepAliveClientMixin, GridMixin {
-  late final FavPgcController _favPgcController;
-
-  @override
-  void initState() {
-    super.initState();
-    _favPgcController = Get.put(
-      FavPgcController(widget.type, widget.followStatus),
-      tag: '${widget.type}${widget.followStatus}',
-    );
-  }
+  late final FavPgcController _favPgcController = FavPgcController.obtain(
+    FavControllerScope.of(context),
+    widget.type,
+    widget.followStatus,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -107,11 +103,7 @@ class _FavPgcChildPageState extends State<FavPgcChildPage>
                     disableSelect: false,
                   ),
                   child: const Padding(
-                    padding: EdgeInsets.only(
-                      top: 14,
-                      bottom: 14,
-                      right: 12,
-                    ),
+                    padding: EdgeInsets.only(top: 14, bottom: 14, right: 12),
                     child: Text('全选'),
                   ),
                 ),
@@ -121,9 +113,7 @@ class _FavPgcChildPageState extends State<FavPgcChildPage>
                       (followStatus: 2, title: '在看'),
                       (followStatus: 3, title: '看过'),
                     ]
-                    .where(
-                      (item) => item.followStatus != widget.followStatus,
-                    )
+                    .where((item) => item.followStatus != widget.followStatus)
                     .map(
                       (item) => Padding(
                         padding: const EdgeInsets.only(left: 25),
@@ -131,9 +121,7 @@ class _FavPgcChildPageState extends State<FavPgcChildPage>
                           behavior: HitTestBehavior.opaque,
                           onTap: () {
                             if (_favPgcController.checkedCount != 0) {
-                              _favPgcController.onUpdateList(
-                                item.followStatus,
-                              );
+                              _favPgcController.onUpdateList(item.followStatus);
                             }
                           },
                           child: Padding(
@@ -188,10 +176,7 @@ class _FavPgcChildPageState extends State<FavPgcChildPage>
                       followStatus: widget.followStatus,
                       onUpdateStatus: (followStatus) {
                         if (followStatus == -1) {
-                          _favPgcController.pgcDel(
-                            index,
-                            item.seasonId,
-                          );
+                          _favPgcController.pgcDel(index, item.seasonId);
                         } else {
                           _favPgcController.onUpdate(
                             index,

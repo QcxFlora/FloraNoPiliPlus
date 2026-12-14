@@ -13,6 +13,7 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FontSettingPage extends StatefulWidget {
@@ -148,7 +149,7 @@ class _FontSettingPageState extends State<FontSettingPage> {
       customFonts = null;
     }
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         title: const Text('App字体设置'),
         actions: [
           TextButton(

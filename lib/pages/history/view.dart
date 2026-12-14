@@ -15,6 +15,7 @@ import 'package:PiliPlus/pages/history/widgets/item.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class HistoryPage extends StatefulWidget {
@@ -156,7 +157,7 @@ class _HistoryPageState extends State<HistoryPage>
     );
   }
 
-  AppBar get _buildAppBar => AppBar(
+  AppBar get _buildAppBar => FloraAppBar(
     title: const Text('观看记录'),
     actions: [
       IconButton(

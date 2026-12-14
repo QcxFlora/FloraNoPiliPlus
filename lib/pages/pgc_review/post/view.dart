@@ -4,6 +4,7 @@ import 'package:PiliPlus/http/pgc.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class PgcReviewPostPanel extends StatefulWidget {
@@ -61,7 +62,7 @@ class _PgcReviewPostPanelState extends State<PgcReviewPostPanel> {
       children: [
         SizedBox(
           height: 45,
-          child: AppBar(
+          child: FloraAppBar(
             backgroundColor: Colors.transparent,
             automaticallyImplyLeading: false,
             titleSpacing: 16,

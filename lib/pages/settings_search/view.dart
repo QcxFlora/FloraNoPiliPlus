@@ -14,9 +14,11 @@ import 'package:PiliPlus/pages/setting/models/reply_settings.dart';
 import 'package:PiliPlus/pages/setting/models/style_settings.dart';
 import 'package:PiliPlus/pages/setting/models/video_settings.dart';
 import 'package:PiliPlus/utils/grid.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/waterfall.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class SettingsSearchPage extends StatefulWidget {
@@ -30,7 +32,7 @@ class _SettingsSearchPageState
     extends DebounceStreamState<SettingsSearchPage, String> {
   final _textEditingController = TextEditingController();
   final RxList<SettingsModel> _list = <SettingsModel>[].obs;
-  late final _settings = [
+  late final _settings = filterSettingsForPlatform([
     ...extraSettings,
     ...dmSettings,
     ...replySettings,
@@ -40,7 +42,7 @@ class _SettingsSearchPageState
     ...videoSettings,
     ...playSettings,
     ...styleSettings,
-  ];
+  ], isTv: PlatformUtils.isTv);
 
   @override
   void onValueChanged(String value) {
@@ -67,7 +69,7 @@ class _SettingsSearchPageState
   @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         actions: [
           IconButton(
             onPressed: () {

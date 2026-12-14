@@ -35,7 +35,13 @@ class VideoCardV extends StatelessWidget {
   Future<void> onPushDetail({bool autoPlay = false}) async {
     switch (videoItem.goto) {
       case 'bangumi':
-        PageUtils.viewPgc(epId: videoItem.param!);
+        // 推荐番剧/影视：param 是真实 epId；web 源没有 param 时只认真实 uri，
+        // 解析不到就不构造假 ID。
+        if (videoItem.param case final epId?) {
+          PageUtils.viewPgc(epId: epId, autoFullScreen: autoPlay);
+        } else if (videoItem.uri?.isNotEmpty == true) {
+          PageUtils.viewPgcFromUri(videoItem.uri!, autoFullScreen: autoPlay);
+        }
         break;
       case 'av':
         var bvid = videoItem.bvid ?? IdUtils.av2bv(videoItem.aid!);
@@ -84,13 +90,14 @@ class VideoCardV extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 电视端专用排版与焦点策略：大屏放大封面/字号，并隐藏遮挡遥控器焦点的小按钮
+    const bool isTv = PlatformUtils.isTv;
+    // 仅非 TV 保留旧的封面长按/右键菜单；TV 下长按 OK 由 TvPressWrapper 直接播放。
     void onLongPress() => imageSaveDialog(
       title: videoItem.title,
       cover: videoItem.cover,
       bvid: videoItem.bvid,
     );
-    // 电视端专用排版与焦点策略：大屏放大封面/字号，并隐藏遮挡遥控器焦点的小按钮
-    final bool isTv = PlatformUtils.isTv;
     final Widget card = Stack(
       clipBehavior: Clip.none,
       children: [
@@ -109,8 +116,8 @@ class VideoCardV extends StatelessWidget {
           ),
           child: InkWell(
             onTap: onPushDetail,
-            onLongPress: onLongPress,
-            onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
+            onLongPress: isTv ? null : onLongPress,
+            onSecondaryTap: isTv || PlatformUtils.isMobile ? null : onLongPress,
             borderRadius: const .all(.circular(FloraTokens.radiusTiny)),
             child: Column(
               crossAxisAlignment: .start,
@@ -236,7 +243,6 @@ class VideoCardV extends StatelessWidget {
                     ),
                   ),
                 ),
-
               ],
             ),
           ],

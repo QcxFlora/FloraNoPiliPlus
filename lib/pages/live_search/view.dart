@@ -5,6 +5,7 @@ import 'package:PiliPlus/pages/live_search/child/view.dart';
 import 'package:PiliPlus/pages/live_search/controller.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class LiveSearchPage extends StatefulWidget {
@@ -23,7 +24,7 @@ class _LiveSearchPageState extends State<LiveSearchPage> {
   @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         actions: [
           IconButton(
             tooltip: '搜索',

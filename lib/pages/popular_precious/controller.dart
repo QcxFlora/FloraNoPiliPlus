@@ -2,10 +2,13 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/model_hot_video_item.dart';
 import 'package:PiliPlus/models_new/popular/popular_precious/data.dart';
+import 'package:PiliPlus/pages/common/common_controller.dart'
+    show RefreshImplMixin;
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
 
 class PopularPreciousController
-    extends CommonListController<PopularPreciousData, HotVideoItemModel> {
+    extends CommonListController<PopularPreciousData, HotVideoItemModel>
+    with RefreshImplMixin {
   @override
   void onInit() {
     super.onInit();

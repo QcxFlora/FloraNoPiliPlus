@@ -26,6 +26,7 @@ import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:easy_debounce/easy_throttle.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 enum DynType implements EnumWithLabel {
@@ -292,7 +293,7 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
       );
       if (showBackBtn) {
         return SimpleScaffold(
-          appBar: AppBar(
+          appBar: FloraAppBar(
             title: const Text('评论详情'),
             shape: Border(
               bottom: BorderSide(

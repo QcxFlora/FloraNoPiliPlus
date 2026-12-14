@@ -23,6 +23,36 @@ import 'package:dio/io.dart';
 import 'package:dio_http2_adapter/dio_http2_adapter.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, listEquals;
 
+const _silentLogKey = 'flora.silentLog';
+
+/// 调试日志会输出完整请求 URI；被 [Request.post] 标记为 silent 的请求
+/// （扫码轮询等把凭据放在 query 的请求）必须跳过，避免把 auth_code 打进日志。
+class _RedactingLogInterceptor extends LogInterceptor {
+  _RedactingLogInterceptor()
+    : super(request: false, requestHeader: false, responseHeader: false);
+
+  static bool _isSilent(RequestOptions options) =>
+      options.extra[_silentLogKey] == true;
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    if (_isSilent(options)) return handler.next(options);
+    super.onRequest(options, handler);
+  }
+
+  @override
+  void onResponse(Response response, ResponseInterceptorHandler handler) {
+    if (_isSilent(response.requestOptions)) return handler.next(response);
+    super.onResponse(response, handler);
+  }
+
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) {
+    if (_isSilent(err.requestOptions)) return handler.next(err);
+    super.onError(err, handler);
+  }
+}
+
 class Request {
   static final gzip = ZLibDecoder(gzip: true);
   static const brotli = BrotliDecoder();
@@ -267,13 +297,7 @@ class Request {
 
     // 日志拦截器 输出请求、响应内容
     if (kDebugMode) {
-      dio.interceptors.add(
-        LogInterceptor(
-          request: false,
-          requestHeader: false,
-          responseHeader: false,
-        ),
-      );
+      dio.interceptors.add(_RedactingLogInterceptor());
     }
 
     dio
@@ -315,24 +339,32 @@ class Request {
   /*
    * post请求
    */
+  /// [silent] 为 true 时不弹全局网络错误提示，并让调试日志跳过该请求：
+  /// 两者都会带上完整请求 URI，扫码轮询等把凭据放在 query 的请求不能走。
   Future<Response> post<T>(
     String url, {
     Object? data,
     Map<String, dynamic>? queryParameters,
     Options? options,
     CancelToken? cancelToken,
+    bool silent = false,
   }) async {
+    final postOptions = silent
+        ? (options ?? Options()).copyWith(
+            extra: <String, Object?>{...?options?.extra, _silentLogKey: true},
+          )
+        : options;
     // if (kDebugMode) debugPrint('post-data: $data');
     try {
       return await dio.post<T>(
         url,
         data: data,
         queryParameters: queryParameters,
-        options: options,
+        options: postOptions,
         cancelToken: cancelToken,
       );
     } on DioException catch (e) {
-      AccountManager.toast(e);
+      if (!silent) AccountManager.toast(e);
       return Response(
         data: {
           'message': await AccountManager.dioError(e),

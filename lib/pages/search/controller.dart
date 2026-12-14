@@ -10,6 +10,7 @@ import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
@@ -99,9 +100,21 @@ class SSearchController extends GetxController
   RxBool get recordSearchHistory => _baseCtr.recordSearchHistory;
   RxList<String> get historyList => _baseCtr.historyList;
 
+  /// TV 搜索页是否启用页面内置键盘；关闭时回到系统输入法 TextField。
+  bool get builtinTvKeyboard => Pref.tvSearchBuiltinKeyboard;
+
   // suggestion
   bool get searchSuggestion => _baseCtr.searchSuggestion;
   late final RxList<SearchSuggestItem> searchSuggestList;
+
+  /// 当前 [searchSuggestList] 对应的查询词。TV 键盘用它判断在线候选是否
+  /// 仍属于当前 composition，避免旧 query 的建议在输入变化后继续显示。
+  String? _suggestQuery;
+  String? get suggestQuery => _suggestQuery;
+
+  /// 递增请求序号：旧的异步响应不许覆盖新 query。
+  int _suggestRequestSeq = 0;
+  bool _closed = false;
 
   // trending
   bool get enableTrending => _baseCtr.enableTrending;
@@ -142,19 +155,31 @@ class SSearchController extends GetxController
 
   void onChange(String value) {
     validateUid();
-    if (searchSuggestion) {
-      if (value.isEmpty) {
-        searchSuggestList.clear();
-      } else {
-        ctr!.add(value);
-      }
+    if (!searchSuggestion) return;
+    if (value.isEmpty) {
+      _clearSuggestions();
+      return;
     }
+    if (PlatformUtils.isTv) {
+      // TV 的键盘候选与下方建议列表都直接读这个列表：输入一变就失效，
+      // 不等 debounce/网络返回。非 TV 保留旧时机，仍显示上一轮建议。
+      _clearSuggestions();
+    } else {
+      _suggestRequestSeq++;
+    }
+    ctr!.add(value);
+  }
+
+  void _clearSuggestions() {
+    _suggestRequestSeq++;
+    _suggestQuery = null;
+    searchSuggestList.clear();
   }
 
   void onClear() {
     if (controller.value.text != '') {
       controller.clear();
-      if (searchSuggestion) searchSuggestList.clear();
+      if (searchSuggestion) _clearSuggestions();
       searchFocusNode.requestFocus();
       showUidBtn.value = false;
     } else {
@@ -206,18 +231,32 @@ class SSearchController extends GetxController
     controller.text = keyword;
     validateUid();
 
-    if (searchSuggestion && clearSuggest) searchSuggestList.clear();
+    if (searchSuggestion && clearSuggest) _clearSuggestions();
     submit();
   }
 
   @override
   Future<void> onValueChanged(String value) async {
+    if (!searchSuggestion) return;
+    // 排队期间 query 可能已被清空/改写：不要在 debounce 回调里启动旧请求。
+    if (_closed || value.isEmpty || value != controller.text) return;
+    final seq = ++_suggestRequestSeq;
     final res = await SearchHttp.searchSuggest(term: value);
+    // 请求期间 query 又变了（或页面已关闭）：丢弃这份过时结果。
+    if (_closed || seq != _suggestRequestSeq || value != controller.text) {
+      return;
+    }
     if (res case Success(:final response)) {
-      if (response.tag?.isNotEmpty == true) {
-        searchSuggestList.value = response.tag!;
+      final tag = response.tag;
+      if (tag?.isNotEmpty == true) {
+        _suggestQuery = value;
+        searchSuggestList.value = tag!;
+        return;
       }
     }
+    // 空建议或请求失败：清空列表，不能让上一个 query 的词继续冒充当前候选。
+    _suggestQuery = null;
+    searchSuggestList.clear();
   }
 
   void onLongSelect(String word) {
@@ -238,6 +277,7 @@ class SSearchController extends GetxController
 
   @override
   void onClose() {
+    _closed = true;
     subDispose();
     searchFocusNode.dispose();
     controller.dispose();

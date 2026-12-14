@@ -8,10 +8,14 @@ import 'package:PiliPlus/pages/common/reply/reply_controller.dart';
 import 'package:PiliPlus/pages/common/reply/vote/reply_vote_mixin.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/reply_reply/view.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_video_layout.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
+import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
-import 'package:flutter/widgets.dart' show BoxConstraints, WidgetsBinding;
+import 'package:flutter/widgets.dart'
+    show BoxConstraints, FocusManager, Navigator, Widget, WidgetsBinding;
 import 'package:get/get.dart';
 
 class VideoReplyController extends ReplyController<MainListReply>
@@ -63,18 +67,39 @@ class VideoReplyController extends ReplyController<MainListReply>
   }
 
   void replyReply(ReplyInfo replyItem, int? id) {
+    Widget panel({bool enableSlide = true}) => VideoReplyReplyPanel(
+      id: id,
+      oid: replyItem.oid.toInt(),
+      rpid: replyItem.id.toInt(),
+      firstFloor: replyItem.replyControl.isNote ? null : replyItem,
+      replyType: videoCtr.videoType.replyType,
+      isVideoDetail: true,
+      isNested: videoCtr.scrollKey.currentContext != null,
+      enableSlide: enableSlide,
+      upMid: upMid,
+    );
+
+    if (PlatformUtils.isTv) {
+      // 楼中楼叠在评论弹层上，返回时先回评论列表。
+      final context = videoCtr.childKey.currentContext;
+      if (context != null) {
+        final previousFocus = FocusManager.instance.primaryFocus;
+        PageUtils.showVideoBottomSheet(
+          context,
+          child: TvPanelFocusShell(
+            onClose: () => Navigator.of(context).maybePop(),
+            child: panel(enableSlide: false),
+          ),
+        )?.then((_) {
+          if (previousFocus?.context != null) previousFocus!.requestFocus();
+        });
+      }
+      return;
+    }
+
     videoCtr.childKey.currentState?.showBottomSheet(
       constraints: const BoxConstraints(),
-      (context) => VideoReplyReplyPanel(
-        id: id,
-        oid: replyItem.oid.toInt(),
-        rpid: replyItem.id.toInt(),
-        firstFloor: replyItem.replyControl.isNote ? null : replyItem,
-        replyType: videoCtr.videoType.replyType,
-        isVideoDetail: true,
-        isNested: videoCtr.scrollKey.currentContext != null,
-        upMid: upMid,
-      ),
+      (context) => panel(),
     );
   }
 

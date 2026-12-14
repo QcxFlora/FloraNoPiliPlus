@@ -272,6 +272,8 @@ flutter:
     - path: assets/images/live/
     - path: assets/images/paycoins/
     - path: assets/shaders/
+    # 字库许可原文（HarmonyOS Sans Fonts License Agreement），"关于 → 字体与许可"里读它
+    - path: assets/licenses/
 
   fonts:
     - family: digital_id_num
@@ -280,3 +282,15 @@ flutter:
     - family: custom_icon
       fonts:
         - asset: assets/fonts/custom_icon.ttf
+    # OpenHarmony 系统自带的中文字体 HarmonyOS Sans SC（华为 HarmonyOS Sans
+    # 字体许可，非开源许可）。母版是 OpenHarmony 官方仓 global_system_resources
+    # OpenHarmony-4.1-Release 分支的 fonts/HarmonyOS_Sans_SC_Regular.ttf 与
+    # _Bold.ttf，原样拷贝、未子集化未转换；校验值见 lib/utils/oh_font.dart。
+    # 用的是静态字重原件（OS/2 400 / 700）而不是 2.040 的可变字体：Flutter 不会
+    # 用 fontWeight 驱动 wght 轴，单发 VF 会让粗体全部退回 400。
+    - family: HarmonyOS Sans SC
+      fonts:
+        - asset: assets/fonts/HarmonyOS_Sans_SC_Regular.ttf
+          weight: 400
+        - asset: assets/fonts/HarmonyOS_Sans_SC_Bold.ttf
+          weight: 700

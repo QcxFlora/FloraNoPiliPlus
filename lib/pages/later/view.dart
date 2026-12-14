@@ -15,6 +15,7 @@ import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class LaterPage extends StatefulWidget {
@@ -191,7 +192,7 @@ class _LaterPageState extends State<LaterPage>
           child: Text('移动', style: textStyle),
         ),
       ],
-      child: AppBar(
+      child: FloraAppBar(
         title: const Text('稍后再看'),
         actions: [
           IconButton(

@@ -24,11 +24,26 @@ class DynamicsPage extends StatefulWidget {
 class _DynamicsPageState extends CommonPageState<DynamicsPage>
     with AutomaticKeepAliveClientMixin {
   final _dynamicsController = Get.putOrFind(DynamicsController.new);
+  static final _tabIds = DynamicsTabType.values.map((type) => type.name).toList();
   static final _tabLabels = DynamicsTabType.values
       .map((type) => type.label)
       .toList(growable: false);
   UpPanelPosition get upPanelPosition => _dynamicsController.upPanelPosition;
   late final MainController _mainController = Get.find<MainController>();
+
+  bool _restoredTvTab = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scope = TvBrowseScope.maybeOf(context);
+    if (scope == null || _restoredTvTab) return;
+    _restoredTvTab = true;
+    final tabs = _dynamicsController.tabController;
+    final index = scope.initialTabIndex(_tabIds, fallback: tabs.index);
+    // UP is picked from the account's followed list, not a fixed category.
+    tabs.index = index == DynamicsTabType.up.index ? 0 : index;
+  }
 
   @override
   bool get wantKeepAlive => true;
@@ -125,12 +140,18 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
     Widget? leading;
     Widget actions;
 
-    Widget child = tabBarView(
-      controller: tabController,
-      children: DynamicsTabType.values
-          .map((e) => DynamicsTabPage(dynamicsType: e))
-          .toList(),
-    );
+    final pages = [
+      for (final type in DynamicsTabType.values) DynamicsTabPage(dynamicsType: type),
+    ];
+    Widget child = inTvBrowse
+        ? ListenableBuilder(
+            listenable: tabController,
+            builder: (context, _) => TvBrowseStack(
+              index: tabController.index,
+              children: pages,
+            ),
+          )
+        : tabBarView(controller: tabController, children: pages);
 
     switch (upPanelPosition) {
       case .top:
@@ -173,9 +194,11 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
             child: ListenableBuilder(
               listenable: tabController,
               builder: (context, _) => TvBrowseBar(
-                tabs: _tabLabels,
+                tabs: _tabLabels.take(DynamicsTabType.up.index).toList(),
+                tabIds: _tabIds.take(DynamicsTabType.up.index).toList(),
                 selectedIndex: tabController.index,
                 onSelected: _selectTvTab,
+                onReselected: _refreshTvTab,
                 leading: leading,
                 actions: actions,
               ),
@@ -222,16 +245,24 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
       appBar: appBar,
       drawer: drawer,
       endDrawer: endDrawer,
-      body: onBuild(child),
+      body: inTvBrowse ? TvBrowseContent(child: child) : onBuild(child),
     );
   }
 
   void _selectTvTab(int index) {
     final tabController = _dynamicsController.tabController;
-    if (index == tabController.index) {
-      if (!tabController.indexIsChanging) _dynamicsController.animateToTop();
-    } else {
-      tabController.animateTo(index);
-    }
+    if (index != tabController.index) tabController.index = index;
+  }
+
+  /// Reselecting the current TV tab refreshes the live feed only. The fallback
+  /// pull-down path (`showRefresh`) also refreshes the UP follow panel, which is
+  /// not wanted here.
+  void _refreshTvTab(int index) {
+    final tabController = _dynamicsController.tabController;
+    if (tabController.index != index || tabController.indexIsChanging) return;
+    final controller = _dynamicsController.controller;
+    if (controller == null || controller.isLoading) return;
+    _dynamicsController.animateToTop();
+    controller.onRefresh();
   }
 }

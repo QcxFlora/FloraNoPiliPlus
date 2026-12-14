@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/dial_prefix.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
@@ -29,8 +30,8 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final LoginPageController _loginPageCtr = Get.put(LoginPageController());
-  // 二维码生成时间
+  // A popped route can still be mounted during its exit transition.
+  late final LoginPageController _loginPageCtr = LoginPageController();
   bool showPassword = false;
   GlobalKey globalKey = GlobalKey();
   late bool isPortrait;
@@ -38,14 +39,92 @@ class _LoginPageState extends State<LoginPage> {
   late EdgeInsets padding;
 
   @override
+  void initState() {
+    super.initState();
+    _loginPageCtr.onStart();
+  }
+
+  @override
+  void dispose() {
+    _loginPageCtr.onDelete();
+    super.dispose();
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _loginPageCtr.didChangeDependencies(context);
+    if (!PlatformUtils.isTv) _loginPageCtr.didChangeDependencies(context);
+    _loginPageCtr.attachLoginRoute(context, ModalRoute.of(context));
     theme = Theme.of(context);
     isPortrait = MediaQuery.isPortraitOf(context);
     padding =
         MediaQuery.viewPaddingOf(context).copyWith(top: 0) +
         const EdgeInsets.only(bottom: 25);
+  }
+
+  Widget _qrImage(String url) => Container(
+    width: 200,
+    height: 200,
+    color: Colors.white,
+    padding: const EdgeInsets.all(8),
+    child: PrettyQrView.data(
+      data: url,
+      decoration: const PrettyQrDecoration(
+        shape: PrettyQrSquaresSymbol(color: Colors.black87),
+      ),
+    ),
+  );
+
+  Widget _tvQRCode() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Column(
+        spacing: 12,
+        children: [
+          const Text('请使用哔哩哔哩官方 App 扫码', textAlign: TextAlign.center),
+          TextButton.icon(
+            autofocus: true,
+            onPressed: _loginPageCtr.refreshQRCode,
+            icon: const Icon(Icons.refresh),
+            label: const Text('刷新二维码'),
+          ),
+          Obx(() {
+            final code = _loginPageCtr.codeInfo.value;
+            final seconds = _loginPageCtr.qrCodeLeftTime.value;
+            final status = _loginPageCtr.statusQRCode.value;
+            return Column(
+              spacing: 8,
+              children: [
+                switch (code) {
+                  Loading() => const SizedBox(
+                    width: 200,
+                    height: 200,
+                    child: m3eLoading,
+                  ),
+                  Success(:final response) when seconds > 0 => _qrImage(
+                    response.url,
+                  ),
+                  Success() => const SizedBox.shrink(),
+                  Error() => const Text(
+                    '二维码加载或验证失败，请刷新后重试',
+                    textAlign: TextAlign.center,
+                  ),
+                },
+                if (seconds > 0)
+                  Text(
+                    '剩余有效时间：$seconds 秒',
+                    style: const TextStyle(
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                if (status.isNotEmpty)
+                  Text(status, textAlign: TextAlign.center),
+              ],
+            );
+          }),
+        ],
+      ),
+    );
   }
 
   Widget loginByQRCode() {
@@ -110,20 +189,7 @@ class _LoginPageState extends State<LoginPage> {
                 width: 200,
                 child: m3eLoading,
               ),
-              Success(:final response) => Container(
-                width: 200,
-                height: 200,
-                color: Colors.white,
-                padding: const EdgeInsets.all(8),
-                child: PrettyQrView.data(
-                  data: response.url,
-                  decoration: const PrettyQrDecoration(
-                    shape: PrettyQrSquaresSymbol(
-                      color: Colors.black87,
-                    ),
-                  ),
-                ),
-              ),
+              Success(:final response) => _qrImage(response.url),
               Error(:final errMsg) => HttpError(
                 isSliver: false,
                 errMsg: errMsg,
@@ -139,29 +205,24 @@ class _LoginPageState extends State<LoginPage> {
             style: TextStyle(color: theme.colorScheme.secondaryFixedDim),
           ),
         ),
-        Obx(
-          () {
-            final url = _loginPageCtr.codeInfo.value.dataOrNull?.url ?? '';
-            return GestureDetector(
-              onTap: () => Utils.copyText(
+        Obx(() {
+          final url = _loginPageCtr.codeInfo.value.dataOrNull?.url ?? '';
+          return GestureDetector(
+            onTap: () => Utils.copyText(
+              url,
+              toastText: '已复制到剪贴板，可粘贴至已登录的app私信处发送，然后点击已发送的链接打开',
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+              child: Text(
                 url,
-                toastText: '已复制到剪贴板，可粘贴至已登录的app私信处发送，然后点击已发送的链接打开',
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 20,
-                ),
-                child: Text(
-                  url,
-                  style: theme.textTheme.labelSmall!.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
-                  ),
+                style: theme.textTheme.labelSmall!.copyWith(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        }),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Text(
@@ -298,9 +359,7 @@ class _LoginPageState extends State<LoginPage> {
                         child: Text("试试扫码、手机号登录，或选择"),
                       ),
                       ListTile(
-                        title: const Text(
-                          '找回密码（手机版）',
-                        ),
+                        title: const Text('找回密码（手机版）'),
                         leading: const Icon(Icons.smartphone_outlined),
                         subtitle: const Text(
                           'https://passport.bilibili.com/h5-app/passport/login/findPassword',
@@ -520,8 +579,16 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (PlatformUtils.isTv) {
+      return SimpleScaffold(
+        appBar: FloraAppBar(
+          title: const Text('哔哩哔哩扫码登录'),
+        ),
+        body: ViewInsetsSafeArea(child: tabViewOuter(_tvQRCode())),
+      );
+    }
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         leading: IconButton(
           tooltip: '关闭',
           icon: const Icon(Icons.close_outlined),

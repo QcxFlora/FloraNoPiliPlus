@@ -100,6 +100,7 @@ List<SettingsModel> get extraSettings => [
     getSubtitle: () => '当前:「${Pref.touchSlopH}」，系统默认值: $deviceTouchSlop',
     onTap: _showTouchSlopDialog,
     leading: const Icon(Icons.pan_tool_alt_outlined),
+    tvHidden: !PlatformUtils.isDesktop,
   ),
   NormalModel(
     title: '刷新指示器高度',
@@ -142,6 +143,7 @@ List<SettingsModel> get extraSettings => [
     setKey: SettingBoxKey.slideDismissReplyPage,
     defaultVal: Platform.isIOS,
     onChanged: (value) => CommonSlideMixin.slideDismissReplyPage = value,
+    tvHidden: !PlatformUtils.isDesktop,
   ),
   const SwitchModel(
     title: '展示追番时间表',
@@ -174,6 +176,7 @@ List<SettingsModel> get extraSettings => [
     leading: const Icon(Icons.vibration_outlined),
     title: '震动反馈',
     subtitle: '请确定手机设置中已开启震动反馈',
+    tvHidden: true,
   ),
   const SwitchModel(
     title: '大家都在搜',

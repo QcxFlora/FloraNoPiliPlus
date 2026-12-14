@@ -15,6 +15,7 @@ import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ArticleListPage extends StatefulWidget {
@@ -104,7 +105,7 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
       text: '  |  ',
       style: TextStyle(color: colorScheme.outline.withValues(alpha: 0.7)),
     );
-    return SliverAppBar.medium(
+    return FloraSliverAppBar.medium(
       title: Text(item.name!),
       pinned: true,
       expandedHeight: kToolbarHeight + 127,

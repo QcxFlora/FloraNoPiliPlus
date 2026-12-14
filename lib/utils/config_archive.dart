@@ -14,6 +14,7 @@ import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -135,7 +136,12 @@ abstract final class ConfigArchive {
     }
 
     await apply(settingFileName, _importSettings);
-    await apply(accountFileName, Accounts.importJsonAccount);
+    if (!PlatformUtils.isTv) {
+      await apply(accountFileName, Accounts.importJsonAccount);
+    } else if (archive.find(accountFileName) case final file?) {
+      file.closeSync();
+      sb.writeln('电视端已跳过登录信息，保留当前账号');
+    }
     await apply(blacklistFileName, _importBlacklist);
     await apply(replyFileName, _importReply);
     await apply(searchFileName, _importSearch);

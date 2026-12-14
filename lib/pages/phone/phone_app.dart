@@ -1,7 +1,6 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
 import 'package:PiliPlus/pages/phone/pairing_client.dart';
-import 'package:PiliPlus/services/pairing/pairing_protocol.dart';
 
 /// 当前会话：配对成功后的客户端与电视名称。
 ///
@@ -12,12 +11,7 @@ abstract final class PhoneSession {
   static bool get paired => client?.hasToken == true;
 }
 
-/// 手机配对端。
-///
-/// 定位：电视没有键盘，所有需要打字的东西都在手机上填，再通过局域网推给电视。
-/// 这个端只做三件事——配对、代理配置、备份配置，不做播放。
-///
-/// 构建：`flutter build apk --dart-define=flora.mode=phone`
+/// 主工程的旧手机入口。相机扫码配对由独立手机 APK 提供。
 class PhoneApp extends StatelessWidget {
   const PhoneApp({super.key});
 
@@ -56,7 +50,7 @@ class _PhoneHomeState extends State<PhoneHome> {
           PaneItem(
             icon: const Icon(FluentIcons.link),
             title: const Text('配对'),
-            body: const _PairPage(),
+            body: const _PairingNotice(),
           ),
           PaneItem(
             icon: const Icon(FluentIcons.globe),
@@ -74,78 +68,15 @@ class _PhoneHomeState extends State<PhoneHome> {
   }
 }
 
-/// 配对页：填电视上显示的 IP / 端口 / 一次性码。
-class _PairPage extends StatefulWidget {
-  const _PairPage();
-
-  @override
-  State<_PairPage> createState() => _PairPageState();
-}
-
-class _PairPageState extends State<_PairPage> {
-  final _ip = TextEditingController();
-  final _port = TextEditingController(text: '${PairingProtocol.defaultPort}');
-  final _code = TextEditingController();
-  String _status = '未配对';
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _ip.dispose();
-    _port.dispose();
-    _code.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pair() async {
-    final ip = _ip.text.trim();
-    final port = int.tryParse(_port.text.trim());
-    final code = _code.text.trim();
-    if (ip.isEmpty || port == null || code.length != 6) {
-      setState(() => _status = '请填写电视 IP、端口和 6 位配对码');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _status = '正在配对…';
-    });
-    try {
-      final client = PairingClient(ip: ip, port: port);
-      final result = await client.pair(
-        code: code,
-        deviceName: '手机',
-      );
-      PhoneSession.client = client;
-      PhoneSession.tvName = result.tv;
-      if (!mounted) return;
-      setState(() => _status = '已配对：${result.tv}（$ip:$port）');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _status = describeError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
+class _PairingNotice extends StatelessWidget {
+  const _PairingNotice();
 
   @override
   Widget build(BuildContext context) {
     return _Section(
       title: '配对你的电视',
-      subtitle: '电视端打开「设置 → 手机配对」，屏幕上会显示 IP、端口和 6 位配对码。',
-      children: [
-        TextBox(controller: _ip, placeholder: '电视 IP，例如 192.168.1.23'),
-        const SizedBox(height: 10),
-        TextBox(controller: _port, placeholder: '端口，默认 8765'),
-        const SizedBox(height: 10),
-        TextBox(controller: _code, placeholder: '6 位配对码'),
-        const SizedBox(height: 16),
-        FilledButton(
-          onPressed: _busy ? null : _pair,
-          child: Text(_busy ? '配对中…' : '配对'),
-        ),
-        const SizedBox(height: 14),
-        Text('状态：$_status'),
-      ],
+      subtitle: '请使用独立的「Flora 配对」手机应用，扫描电视「设置 → 手机配对」页的二维码。',
+      children: [if (PhoneSession.paired) Text('已配对：${PhoneSession.tvName}')],
     );
   }
 }
@@ -218,10 +149,7 @@ class _ProxyPageState extends State<_ProxyPage> {
         ),
         const SizedBox(height: 16),
         FilledButton(onPressed: _push, child: const Text('下发到电视')),
-        if (_status.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Text(_status),
-        ],
+        if (_status.isNotEmpty) ...[const SizedBox(height: 12), Text(_status)],
       ],
     );
   }
@@ -278,7 +206,10 @@ class _BackupPageState extends State<_BackupPage> {
       title: '备份设置',
       subtitle: '电视端的备份文件名为 floranopiliplus_*，与原版 PiliPlus 不会互相覆盖。',
       children: [
-        TextBox(controller: _url, placeholder: 'WebDAV 地址，例如 https://dav.example.com/bili'),
+        TextBox(
+          controller: _url,
+          placeholder: 'WebDAV 地址，例如 https://dav.example.com/bili',
+        ),
         const SizedBox(height: 10),
         TextBox(controller: _user, placeholder: '账号'),
         const SizedBox(height: 10),
@@ -295,10 +226,7 @@ class _BackupPageState extends State<_BackupPage> {
         ),
         const SizedBox(height: 16),
         FilledButton(onPressed: _push, child: const Text('下发到电视')),
-        if (_status.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Text(_status),
-        ],
+        if (_status.isNotEmpty) ...[const SizedBox(height: 12), Text(_status)],
       ],
     );
   }
@@ -322,10 +250,7 @@ class _Section extends StatelessWidget {
       content: ListView(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
         children: [
-          Text(
-            subtitle,
-            style: const TextStyle(fontSize: 13, height: 1.5),
-          ),
+          Text(subtitle, style: const TextStyle(fontSize: 13, height: 1.5)),
           const SizedBox(height: 18),
           ...children,
         ],

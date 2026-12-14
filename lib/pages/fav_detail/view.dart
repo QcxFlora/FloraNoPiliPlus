@@ -23,6 +23,7 @@ import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FavDetailPage extends StatefulWidget {
@@ -133,7 +134,7 @@ class _FavDetailPageState extends State<FavDetailPage>
   }
 
   Widget _buildHeader(bool enableMultiSelect, ThemeData theme) {
-    return SliverAppBar.medium(
+    return FloraSliverAppBar.medium(
       leadingWidth: enableMultiSelect ? 125 : null,
       leading: enableMultiSelect
           ? Row(

@@ -39,15 +39,16 @@ class VideoCardH extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     // 电视端：封面按 16:9 展示，并隐藏遮挡遥控器焦点遍历的悬浮小按钮
-    final bool isTv = PlatformUtils.isTv;
+    const bool isTv = PlatformUtils.isTv;
     final Widget card = Material(
       type: .transparency,
       child: Stack(
         clipBehavior: .none,
         children: [
           InkWell(
-            onLongPress: onLongPress,
-            onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
+            // 仅非 TV 保留旧的封面长按/右键菜单；TV 下长按 OK 由 TvPressWrapper 直接播放。
+            onLongPress: isTv ? null : onLongPress,
+            onSecondaryTap: isTv || PlatformUtils.isMobile ? null : onLongPress,
             onTap: onTap ?? () => pushVideoH(videoItem),
             child: Container(
               // 横卡在档案终端视觉里是「一行记录」：靠一条底部细线分隔，
@@ -240,7 +241,10 @@ Future<void> pushVideoH(
   bool autoPlay = false,
 }) async {
   if (videoItem.isPugv ?? false) {
-    PageUtils.viewPugv(seasonId: videoItem.seasonId);
+    PageUtils.viewPugv(
+      seasonId: videoItem.seasonId,
+      autoFullScreen: autoPlay,
+    );
     return;
   }
 
@@ -252,7 +256,10 @@ Future<void> pushVideoH(
   }
 
   if (videoItem.redirectUrl?.isNotEmpty == true &&
-      PageUtils.viewPgcFromUri(videoItem.redirectUrl!)) {
+      PageUtils.viewPgcFromUri(
+        videoItem.redirectUrl!,
+        autoFullScreen: autoPlay,
+      )) {
     return;
   }
 

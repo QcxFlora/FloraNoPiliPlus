@@ -9,6 +9,7 @@ import 'package:PiliPlus/pages/music/widget/music_video_card_h.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MusicRecommendPage extends StatefulWidget {
@@ -75,7 +76,7 @@ class _MusicRecommendPageState extends State<MusicRecommendPage>
 
   Widget _buildAppBar(ThemeData theme, EdgeInsets padding) {
     final info = _controller.musicDetail;
-    return SliverAppBar(
+    return FloraSliverAppBar(
       pinned: true,
       title: Row(
         spacing: 12,

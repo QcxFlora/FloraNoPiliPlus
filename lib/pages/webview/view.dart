@@ -21,6 +21,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_all_linux/webview_all_linux.dart';
 import 'package:webview_platform_interface/webview_platform_interface.dart'
@@ -255,7 +256,7 @@ document.addEventListener('click', function(e) {
     return Scaffold(
       appBar: widget.url != null
           ? null
-          : AppBar(
+          : FloraAppBar(
               title: Obx(
                 () => Text(
                   _title.value.isNotEmpty ? _title.value : _currentUrl,
@@ -343,7 +344,7 @@ document.addEventListener('click', function(e) {
     return Scaffold(
       appBar: widget.url != null
           ? null
-          : AppBar(
+          : FloraAppBar(
               title: Obx(
                 () => Text(
                   _title.value.isNotEmpty ? _title.value : _currentUrl,

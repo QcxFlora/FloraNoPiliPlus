@@ -29,6 +29,7 @@ import 'package:PiliPlus/utils/flora_mode.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/json_file_handler.dart';
 import 'package:PiliPlus/utils/max_screen_size.dart';
+import 'package:PiliPlus/utils/oh_font.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
@@ -114,6 +115,8 @@ Future<void> _boot() async {
   // 先把启动屏画出来再干重活：MediaKit.ensureInitialized() 是同步调用，
   // 直接执行会占住 UI 线程，首帧永远出不来——那就又回到黑屏了。
   await WidgetsBinding.instance.endOfFrame;
+  // 自带字库的版权与协议要进许可登记表（「关于 → 字体与许可」读同一份资产）
+  OhFont.registerLicense();
   try {
     Boot.step('初始化播放器（libmpv）');
     try {
@@ -281,7 +284,10 @@ String _mpvApiVersion() {
 }
 
 KeyEventResult _onKeyEvent(KeyEvent event) {
-  if (event is KeyDownEvent && event.logicalKey == .escape) {
+  if (event is KeyDownEvent &&
+      (event.logicalKey == .escape ||
+          (PlatformUtils.isTv && event.logicalKey == .browserBack) ||
+          (PlatformUtils.isTv && !Platform.isAndroid && event.logicalKey == .goBack))) {
     _onBack();
     return .handled;
   }
@@ -294,48 +300,25 @@ void _onBack() {
     return;
   }
 
-  final route = Get.routing.route;
-  if (route is GetPageRoute) {
-    if (route.popDisposition == .doNotPop) {
-      route.onPopInvokedWithResult(false, null);
-      return;
-    }
-  }
-
-  final navigator = Get.key.currentState!;
-  if (navigator.canPop()) {
-    navigator.pop();
-  }
+  // At the root, maybePop still calls MainApp's PopEntry. On secondary
+  // routes, it lets fullscreen, drawers, dialogs and forms handle Back first.
+  Get.key.currentState?.maybePop();
 }
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
-  /// 主题永远是「动态取色」：不再读系统壁纸，而是**用基色（默认品牌粉 #F06292）
-  /// 自己算出整套 Material 3 配色**（亮/暗各一套，表面色、容器色、描边全部由此派生）。
-  ///
-  /// 为什么不用系统壁纸取色：电视盒子基本没有 Material You 壁纸取色，
-  /// 手机上有的话又会把品牌粉冲掉。这里统一按基色生成，效果稳定、可预期。
+  /// 两套固定色板都来自应用预设基色。电视端使用莫奈 Tonal Spot。
   static (ThemeData, ThemeData) getAllTheme() {
-    // 基色只能从预设里选：旧版本可能存过自定义 ARGB，越界就回落到品牌粉（下标 0）
-    final rawColor = Pref.customColor;
-    final colorIndex =
-        (rawColor >= 0 && rawColor < colorThemeTypes.length) ? rawColor : 0;
-    final brandColor = colorThemeTypes[colorIndex].color;
+    final seed = colorThemeTypes[Pref.customColor].color;
     final variant = Pref.schemeVariant;
-
-    final lightScheme = brandColor.asColorSchemeSeed(variant, .light);
-    final darkScheme = brandColor.asColorSchemeSeed(variant, .dark);
 
     return (
       ThemeUtils.lightTheme = ThemeUtils.getThemeData(
-        colorScheme: lightScheme,
-        isDynamic: true,
+        colorScheme: seed.asColorSchemeSeed(variant, .light),
       ),
       ThemeUtils.darkTheme = ThemeUtils.getThemeData(
-        isDark: true,
-        colorScheme: darkScheme,
-        isDynamic: true,
+        colorScheme: seed.asColorSchemeSeed(variant, .dark),
       ),
     );
   }
@@ -410,16 +393,16 @@ class MyApp extends StatelessWidget {
       final Widget tvChild = child ?? const SizedBox.shrink();
       Widget wrapped = Shortcuts(
         shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.select, includeRepeats: false): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.gameButtonA, includeRepeats: false): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false): ActivateIntent(),
         },
         child: tvChild,
       );
       // 手机测试模式：屏蔽触控 + 屏幕虚拟遥控器
       if (PlatformUtils.isMobile && TvTestMode.enabled) {
-        wrapped = TvRemoteTestHost(child: wrapped);
+        wrapped = TvRemoteTestHost(onBack: _onBack, child: wrapped);
       }
       // 全局焦点描边 + 焦点自动滚动。放在最外层，任何页面的焦点都能被看见，
       // 不必再给每个列表单独包 TvFocusCard（包了也总会漏）。

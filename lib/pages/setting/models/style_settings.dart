@@ -6,6 +6,7 @@ import 'package:PiliPlus/common/widgets/custom_toast.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/emote_tooltip.dart'
     show enableEmoteTooltip;
+import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
 import 'package:PiliPlus/common/widgets/scale_app.dart';
@@ -75,6 +76,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     setKey: SettingBoxKey.horizontalScreen,
     defaultVal: Pref.horizontalScreen,
     onChanged: _onHorizontalScreenChanged,
+    tvHidden: true,
   ),
   const SwitchModel(
     title: '改用侧边栏',
@@ -83,6 +85,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     setKey: SettingBoxKey.useSideBar,
     defaultVal: false,
     needReboot: true,
+    tvHidden: true,
   ),
   const SwitchModel(
     title: '隐藏侧边栏文字',
@@ -91,6 +94,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     setKey: SettingBoxKey.hideSideBarLabel,
     defaultVal: false,
     needReboot: true,
+    tvHidden: true,
   ),
   NormalModel(
     title: 'App字体设置',
@@ -102,7 +106,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     title: '界面缩放',
     getSubtitle: () => '当前缩放比例：${Pref.uiScale.toStringAsFixed(2)}',
     leading: const Icon(Icons.zoom_in_outlined),
-    onTap: _showUiScaleDialog,
+    onTap: showUiScaleDialog,
   ),
   const SwitchModel(
     title: '首页切换页面动画',
@@ -110,6 +114,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     setKey: SettingBoxKey.mainTabBarView,
     defaultVal: false,
     needReboot: true,
+    tvHidden: true,
   ),
   if (PlatformUtils.isDesktop)
     const SwitchModel(
@@ -118,6 +123,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
       setKey: SettingBoxKey.showRefreshFAB,
       defaultVal: true,
       needReboot: true,
+      tvHidden: true,
     ),
   NormalModel(
     title: '页面过渡动画',
@@ -131,6 +137,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     setKey: SettingBoxKey.optTabletNav,
     defaultVal: true,
     needReboot: true,
+    tvHidden: true,
   ),
   const SwitchModel(
     title: 'MD3样式底栏',
@@ -139,6 +146,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     setKey: SettingBoxKey.enableMYBar,
     defaultVal: true,
     needReboot: true,
+    tvHidden: true,
   ),
   const SwitchModel(
     title: '悬浮底栏',
@@ -146,6 +154,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     setKey: SettingBoxKey.floatingNavBar,
     defaultVal: false,
     needReboot: true,
+    tvHidden: true,
   ),
   SwitchModel(
     title: '显示粉丝勋章',
@@ -174,7 +183,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     getSubtitle: () =>
         '当前 ${Pref.tvGridColumns} 列（3~8 可调）。列数越少，卡片越大越好点；'
         '列数越多，一屏看到的内容越多。',
-    onTap: _showTvColumnsDialog,
+    onTap: showTvColumnsDialog,
   ),
   NormalModel(
     leading: const Icon(Icons.calendar_view_week_outlined),
@@ -253,6 +262,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
   PopupModel(
     title: '顶/底栏收起类型',
     leading: const Icon(MdiIcons.arrowExpandVertical),
+    tvHidden: true,
     value: () => Pref.barHideType,
     items: BarHideType.values,
     onSelected: (value, setState) {
@@ -282,6 +292,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     setKey: SettingBoxKey.hideTopBar,
     defaultVal: PlatformUtils.isMobile,
     needReboot: true,
+    tvHidden: true,
   ),
   SwitchModel(
     title: '首页底栏收起',
@@ -290,6 +301,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     setKey: SettingBoxKey.hideBottomBar,
     defaultVal: PlatformUtils.isMobile,
     needReboot: true,
+    tvHidden: true,
   ),
   NormalModel(
     onTap: (context, setState) => _showQualityDialog(
@@ -334,11 +346,12 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     subtitle: '显示颜色=图片原色x所选颜色，大图查看不受影响',
     leading: const Icon(Icons.format_color_fill_outlined),
     getTrailing: (theme) => Container(
-      width: 20,
-      height: 20,
+      width: FloraTokens.iconSizeLarge,
+      height: FloraTokens.iconSizeLarge,
       decoration: BoxDecoration(
         color: Pref.reduceLuxColor ?? Colors.white,
-        shape: BoxShape.circle,
+        // Rhine 规范：色标用直角小色块，不用圆点/胶囊
+        borderRadius: BorderRadius.circular(FloraTokens.radiusNone),
       ),
     ),
   ),
@@ -374,14 +387,14 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     onTap: (context, setState) => Get.toNamed('/pairing'),
     leading: const Icon(Icons.qr_code_2_outlined),
     title: '手机配对',
-    getSubtitle: () => '手机填代理与备份配置，电视免打字',
+    subtitle: '用 Flora 配对 App 扫描二维码',
   ),
   NormalModel(
     onTap: (context, setState) => Get.toNamed('/colorSetting'),
     leading: const Icon(Icons.color_lens_outlined),
     title: '应用主题',
     getSubtitle: () =>
-        '动态取色：${colorThemeTypes.elementAtOrNull(Pref.customColor)?.label ?? '自定义'}（自适应亮/暗）',
+        '${colorThemeTypes[Pref.customColor].label} · ${Pref.themeType.label}',
     getTrailing: _themeTrailing,
   ),
   NormalModel(
@@ -433,6 +446,7 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
     title: 'Navbar编辑',
     subtitle: '删除或调换Navbar',
     leading: const Icon(Icons.toc_outlined),
+    tvHidden: true,
   ),
   SwitchModel(
     title: '返回时直接退出',
@@ -453,9 +467,13 @@ List<SettingsModel> get styleSettings => _tvRows(<SettingsModel>[
 /// 电视端设置行放大：电视离得远、字要够大，遥控器焦点也要更好落。
 ///
 /// 行高：ListTile 高度 = max(主题默认高度, 标题行盒 + 2 * minVerticalPadding)，
-/// 电视端 theme 的 minVerticalPadding 为 14，标题行盒取 18 * 2 = 36，
+/// 电视端 theme 的 minVerticalPadding 为 14，标题行盒取 fontSection(18) * 2 = 36，
 /// 即 36 + 14 * 2 = 64，满足电视端行高 ≥64。
-const _tvTitleStyle = TextStyle(fontSize: 18, height: 2);
+/// 字号改走 FloraTokens（Rhine 档案规范：字号一律用常量，不写裸数字）。
+const _tvTitleStyle = TextStyle(
+  fontSize: FloraTokens.fontSection,
+  height: 2,
+);
 
 /// leading 图标放大到 28：ListTile 内部会用 IconTheme 覆盖图标尺寸，
 /// 所以用 FittedBox 把原图标缩放到 28，不侵入图标组件本身。
@@ -487,6 +505,7 @@ List<SettingsModel> _tvRows(List<SettingsModel> items) {
           leading: _tvLeading(item.leading),
           contentPadding: item.contentPadding,
           titleStyle: item.titleStyle ?? _tvTitleStyle,
+          tvHidden: item.tvHidden,
         )
       else if (item is SwitchModel && item.title != null)
         SwitchModel(
@@ -500,6 +519,7 @@ List<SettingsModel> _tvRows(List<SettingsModel> items) {
           leading: _tvLeading(item.leading),
           contentPadding: item.contentPadding,
           titleStyle: item.titleStyle ?? _tvTitleStyle,
+          tvHidden: item.tvHidden,
         )
       // PopupModel 的列表项不读取 titleStyle、也无法单独放大 leading，保持原样
       else
@@ -532,7 +552,7 @@ void _showQualityDialog({
   });
 }
 
-void _showUiScaleDialog(
+void showUiScaleDialog(
   BuildContext context,
   VoidCallback setState,
 ) {
@@ -783,7 +803,7 @@ Future<void> _showTransitionDialog(
   }
 }
 
-Future<void> _showTvColumnsDialog(
+Future<void> showTvColumnsDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
@@ -797,17 +817,22 @@ Future<void> _showTvColumnsDialog(
           SimpleDialogOption(
             onPressed: () => Navigator.pop(context, n),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
+              padding: const EdgeInsets.symmetric(vertical: FloraTokens.sp1),
               child: Row(
                 children: [
                   Icon(
                     n == current
                         ? Icons.radio_button_checked
                         : Icons.radio_button_off,
-                    size: 22,
+                    size: FloraTokens.iconSizeLarge,
                   ),
-                  const SizedBox(width: 14),
-                  Text('$n 列', style: const TextStyle(fontSize: 16)),
+                  const SizedBox(width: FloraTokens.sp3),
+                  Text(
+                    '$n 列',
+                    style: const TextStyle(
+                      fontSize: FloraTokens.fontContent,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1003,11 +1028,9 @@ NormalModel _useSSDModel() {
 }
 
 Widget _themeTrailing(ThemeData theme) {
-  final customColor = Pref.customColor;
-  final color =
-      colorThemeTypes.elementAtOrNull(customColor)?.color ?? Color(customColor);
+  final color = colorThemeTypes[Pref.customColor].color;
   return SizedBox.square(
-    dimension: 20,
+    dimension: FloraTokens.iconSizeLarge,
     child: ColorPalette(
       colorScheme: color.asColorSchemeSeed(
         Pref.schemeVariant,

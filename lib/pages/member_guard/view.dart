@@ -12,6 +12,7 @@ import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/extension/widget_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
 class MemberGuard extends StatefulWidget {
@@ -56,7 +57,7 @@ class _MemberGuardState extends State<MemberGuard> {
   @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         title: Text('$_userName的舰队${_count == null ? '' : '($_count)'}'),
       ),
       body: refreshIndicator(

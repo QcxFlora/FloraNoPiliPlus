@@ -5,6 +5,7 @@ import 'dart:ui' show loadFontFromList;
 
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/fontconfig.g.dart';
+import 'package:PiliPlus/utils/oh_font.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -53,6 +54,10 @@ abstract final class FontUtils {
 
   static String? get fontFamily => _appFont.fontFamily;
   static bool get isCustom => _appFont.isCustom;
+
+  /// 主题真正要用的字体族：用户选过就用用户选的，否则电视端落到随包分发的
+  /// OpenHarmony 字体（见 [OhFont]），手机配对端仍返回 null 用系统字体。
+  static String? get effectiveFontFamily => fontFamily ?? OhFont.defaultFamily;
 
   static final fontFile = File(path.join(appSupportDirPath, kFontName));
 

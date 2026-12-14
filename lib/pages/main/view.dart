@@ -9,10 +9,16 @@ import 'package:PiliPlus/common/widgets/main_layout.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_account_avatar.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_browse_flow.dart';
 import 'package:PiliPlus/models/common/home_tab_type.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
+import 'package:PiliPlus/pages/fav/view.dart';
+import 'package:PiliPlus/pages/home/tv_recommendations.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
+import 'package:PiliPlus/pages/main/tv_browse_memory.dart';
+import 'package:PiliPlus/pages/mine/view.dart';
+import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
@@ -36,6 +42,14 @@ class MainApp extends StatefulWidget {
 class _MainAppState extends PopScopeState<MainApp>
     with RouteAware, RouteAwareMixin, WidgetsBindingObserver {
   final _mainController = Get.put(MainController());
+  final _tvFlow = PlatformUtils.isTv ? TvBrowseFlow() : null;
+
+  /// 「我的」页头齿轮的焦点。它是内容区里唯一带 selected 的 choice，
+  /// 所以从设置路由返回后 TvBrowseFlow 会自己把焦点交回这里。
+  final _mineSettingsFocus = PlatformUtils.isTv
+      ? (TvBrowseChoiceNode()..selected = true)
+      : null;
+
   late EdgeInsets _padding;
   late ColorScheme _colorScheme;
   Brightness? _brightness;
@@ -46,6 +60,7 @@ class _MainAppState extends PopScopeState<MainApp>
   @override
   void initState() {
     super.initState();
+    _tvFlow?.moveTo(.rail);
     addObserverMobile(this);
     if (Platform.isMacOS) {
       HardwareKeyboard.instance.addHandler(_handleKeyEvent);
@@ -121,6 +136,8 @@ class _MainAppState extends PopScopeState<MainApp>
     }
     removeObserverMobile(this);
     PiliScheme.listener?.cancel();
+    _mineSettingsFocus?.dispose();
+    _tvFlow?.dispose();
     GStorage.close();
     super.dispose();
   }
@@ -141,6 +158,13 @@ class _MainAppState extends PopScopeState<MainApp>
 
   @override
   void onPopInvokedWithResult(bool didPop, Object? result) {
+    if (didPop) return;
+    if (_tvFlow case final flow?) {
+      // 下钻页（设置 / 主题）是独立路由，系统 Back 先由它们自己的路由弹栈；
+      // 只有回到浏览层后，这里才轮到 content → header → rail / 系统返回。
+      if (!flow.back()) _onBack();
+      return;
+    }
     if (_mainController.directExitOnBack) {
       _onBack();
     } else {
@@ -393,96 +417,148 @@ class _MainAppState extends PopScopeState<MainApp>
     .cinema => Icons.movie_outlined,
   };
 
+  void _confirmTvSection(String id) {
+    _mainController.selectTvSection(id);
+    _tvFlow!.moveTo(.header);
+  }
+
+  /// 浏览层 chrome 归 MainApp 独占：一级左栏和每个浏览页的二级选项只在
+  /// [_tvPages] 的 TvBrowseScope 里出现。设置 / 应用主题这类下钻页一律走
+  /// **独立路由**——路由不会继承 TvBrowseScope，所以它们天然没有两级菜单，
+  /// 这里也就不需要任何「按页面 / 路由名隐藏菜单」的条件。
+  ///
+  /// 返回时先让设置路由弹栈，再把浏览层拉回 content，「我的」齿轮重新拿到
+  /// 焦点；rail 的选中栏目、各栏分类（TvBrowseMemory / TvBrowseStack 的已访页）
+  /// 都留在当前壳里，不重建、不清空。
+  Future<void> _openTvSettings() async {
+    final flow = _tvFlow;
+    if (flow == null) return;
+    // 入口快照：只有回到同一个栏目、且 MainApp 重新成为当前路由时，才把
+    // 焦点交回齿轮。若设置是被 offAll / 换栈清掉的，不要抢新路由的焦点。
+    final section = _mainController.tvSection.value;
+    await Get.toNamed('/setting', preventDuplicates: false);
+    if (!mounted || section != _mainController.tvSection.value) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    // 齿轮在「我的」内容区：鼠标从 rail 直接点进来时，原焦点不在齿轮上，
+    // 这里显式回到 content，让 gear（唯一的 selected choice）接管焦点。
+    flow.moveTo(.content);
+  }
+
   Widget _tvRail() {
     final main = _mainController;
-    final nav = main.navigationBars;
-    final home = main.homeController;
     final account = main.accountService;
     return Obx(() {
-      final current = nav[main.selectedIndex.value];
+      final current = main.tvSection.value;
       final face = account.isLogin.value ? account.face.value : null;
-      return ListenableBuilder(
-        listenable: home.tabController,
-        builder: (context, _) => TvBrowseRail(
-          safeInsets: _padding,
-          destinations: [
-            for (final tab in home.tabs)
-              TvRailDestination(
-                id: tab,
-                label: tab.label,
-                icon: Icon(_tvHomeIcon(tab)),
-              ),
+      return TvBrowseRail(
+        flow: _tvFlow,
+        safeInsets: _padding,
+        destinations: [
+          for (final tab in main.homeController.tabs)
             TvRailDestination(
-              id: NavigationBarType.dynamics,
-              label: NavigationBarType.dynamics.label,
-              icon: _buildIcon(type: .dynamics),
+              id: tab.name,
+              label: tab.label,
+              icon: Icon(_tvHomeIcon(tab)),
             ),
-            const TvRailDestination(
-              id: 'favorites',
-              label: '收藏',
-              icon: Icon(Icons.bookmark_border),
-            ),
-          ],
-          selectedId: current == .home
-              ? home.tabs[home.tabController.index]
-              : current,
-          account: TvAccountAvatar(face: face),
-          accountSelected: current == .mine,
-          onAccount: () => main.toMinePage(),
-          onSelected: (id) {
-            if (id is HomeTabType) {
-              home.tabController.index = home.tabs.indexOf(id);
-              final index = nav.indexOf(NavigationBarType.home);
-              if (main.selectedIndex.value != index) main.setIndex(index);
-            } else if (id == NavigationBarType.dynamics) {
-              final index = nav.indexOf(NavigationBarType.dynamics);
-              if (main.selectedIndex.value != index) main.setIndex(index);
-            } else if (id == 'favorites') {
-              Get.toNamed(account.isLogin.value ? '/fav' : '/loginPage');
-            }
-          },
-        ),
+          TvRailDestination(
+            id: NavigationBarType.dynamics.name,
+            label: NavigationBarType.dynamics.label,
+            icon: _buildIcon(type: .dynamics),
+          ),
+          const TvRailDestination(
+            id: TvBrowseMemory.favorites,
+            label: '收藏',
+            icon: Icon(Icons.bookmark_border),
+          ),
+        ],
+        selectedId: current,
+        account: TvAccountAvatar(face: face),
+        accountSelected: current == NavigationBarType.mine.name,
+        onAccount: () => _confirmTvSection(NavigationBarType.mine.name),
+        onSelected: (id) => _confirmTvSection(id as String),
       );
     });
   }
 
+  Widget _tvPages() {
+    final main = _mainController;
+    return Obx(() {
+      final ids = main.tvSections;
+      final selected = main.tvSection.value;
+      final pages = <Widget>[
+        for (final tab in main.homeController.tabs)
+          tab == .rcmd ? const TvRecommendations() : tab.page,
+        NavigationBarType.dynamics.page,
+        _tvFavorites(),
+        TvBrowsePane(
+          header: const TvBrowseBar(title: '我的'),
+          child: MinePage(
+            onOpenSettings: _openTvSettings,
+            focusNode: _mineSettingsFocus,
+          ),
+        ),
+      ];
+      return TvBrowseStack(
+        index: ids.indexOf(selected),
+        children: [
+          for (final (index, page) in pages.indexed)
+            TvBrowseScope(
+              key: ValueKey(ids[index]),
+              flow: _tvFlow,
+              // 同一时刻只让一个浏览页挂 header/content，避免两个 region 抢焦点；
+              // 下钻页是独立路由，不在这份列表里，也不会继承这里的 scope。
+              active: ids[index] == selected,
+              onSearch: _openTvSearch,
+              savedTabId: TvBrowseMemory.readTab(ids[index]),
+              onTabSelected: (tabId) =>
+                  TvBrowseMemory.selectTab(ids[index], tabId),
+              child: page,
+            ),
+        ],
+      );
+    });
+  }
+
+  Widget _tvFavorites() {
+    // 不在内层再套 Obx：这里读取 isLogin 要落在外层 _tvPages 的 Obx 里，
+    // 换帐号时同一次构建就能用最新的 savedTabId 重新挂 FavPage(key: mid)。
+    final signedIn = _mainController.accountService.isLogin.value;
+    // Never reuse a previous user's mounted scroll/list state.
+    return signedIn
+        ? FavPage.embedded(key: ValueKey(Accounts.main.mid))
+        : TvBrowsePane(
+            header: const TvBrowseBar(title: '收藏'),
+            child: Center(
+              child: FilledButton.icon(
+                onPressed: () => Get.toNamed('/loginPage'),
+                icon: const Icon(Icons.qr_code),
+                label: const Text('扫码登录以查看收藏'),
+              ),
+            ),
+          );
+  }
+
   @override
   Widget build(BuildContext context) {
-    Widget page(NavigationBarType nav) {
-      final page = nav.page;
-      if (!PlatformUtils.isTv) return page;
-      return Obx(
-        () => ExcludeFocus(
-          excluding:
-              _mainController.navigationBars[_mainController
-                  .selectedIndex
-                  .value] !=
-              nav,
-          child: nav == .mine
-              ? Column(
-                  children: [
-                    const TvBrowseBar(title: '我的'),
-                    Expanded(child: page),
-                  ],
-                )
-              : page,
-        ),
-      );
-    }
-
     Widget child;
-    if (_mainController.mainTabBarView) {
+    if (_tvFlow != null) {
+      child = _tvPages();
+    } else if (_mainController.mainTabBarView) {
       child = TabBarView(
         controller: _mainController.controller,
         physics: const NeverScrollableScrollPhysics(),
         scrollDirection: _mainController.useBottomNav ? .horizontal : .vertical,
-        children: _mainController.navigationBars.map(page).toList(),
+        children: _mainController.navigationBars
+            .map((nav) => nav.page)
+            .toList(),
       );
     } else {
       child = PageView(
         controller: _mainController.controller,
         physics: const NeverScrollableScrollPhysics(),
-        children: _mainController.navigationBars.map(page).toList(),
+        children: _mainController.navigationBars
+            .map((nav) => nav.page)
+            .toList(),
       );
     }
 
@@ -492,7 +568,6 @@ class _MainAppState extends PopScopeState<MainApp>
     if (PlatformUtils.isTv) {
       sideBar = _tvRail();
       padding = EdgeInsets.only(top: _padding.top, right: _padding.right);
-      child = TvBrowseScope(onSearch: _openTvSearch, child: child);
     } else if (_mainController.useBottomNav) {
       bottomNav = _bottomNav;
       if (bottomNav != null) {

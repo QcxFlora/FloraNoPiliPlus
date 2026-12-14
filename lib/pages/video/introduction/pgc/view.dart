@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
+import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/hero.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
@@ -20,6 +21,7 @@ import 'package:PiliPlus/pages/video/introduction/pgc/widgets/episode.dart';
 import 'package:PiliPlus/pages/video/introduction/pgc/widgets/season.dart';
 import 'package:PiliPlus/pages/video/introduction/pgc/widgets/section.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/action_item.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_video_layout.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -35,6 +37,8 @@ class PgcIntroPage extends StatefulWidget {
   showIntroDetail;
   final double maxWidth;
   final bool isPortrait;
+  final bool tvLayout;
+  final Widget? tvComment;
 
   const PgcIntroPage({
     super.key,
@@ -43,6 +47,8 @@ class PgcIntroPage extends StatefulWidget {
     required this.showIntroDetail,
     required this.maxWidth,
     required this.isPortrait,
+    this.tvLayout = false,
+    this.tvComment,
   });
 
   @override
@@ -73,6 +79,21 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
   @override
   Widget build(BuildContext context) {
     final item = introController.pgcItem;
+    if (widget.tvLayout) {
+      return SliverPadding(
+        padding: const EdgeInsets.symmetric(vertical: FloraTokens.sp3),
+        sliver: SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(child: _buildTvIntro(item)),
+            if (!introController.isPgc && item.brief?.img?.isNotEmpty == true)
+              SliverLayoutBuilder(
+                builder: (context, constraints) =>
+                    _buildBrief(item, availableWidth: constraints.crossAxisExtent)!,
+              ),
+          ],
+        ),
+      );
+    }
     final isPortrait = widget.isPortrait;
     Widget sliver = SliverToBoxAdapter(
       child: Column(
@@ -136,10 +157,99 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
     );
   }
 
-  Widget? _buildBrief(PgcInfoModel item) {
+  Widget _buildTvIntro(PgcInfoModel item) {
+    final isPgc = introController.isPgc;
+    final stat = item.stat;
+    final title = item.title ?? item.seasonTitle;
+    final subtitle = item.subtitle;
+    final description = item.evaluate;
+    final up = item.upInfo;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: FloraTokens.sp2,
+      children: [
+        if (title != null)
+          Text(title, style: const TextStyle(fontSize: FloraTokens.fontSection)),
+        if (subtitle != null && subtitle.isNotEmpty) Text(subtitle),
+        Wrap(
+          spacing: FloraTokens.sp2,
+          runSpacing: FloraTokens.sp1,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (item.cooperators case final people? when people.isNotEmpty) ...[
+              for (final person in people)
+                if (person.mid case final mid?)
+                  TextButton(
+                    onPressed: () => Get.toNamed('/member?mid=$mid'),
+                    child: Text(person.nickName ?? 'UP 主'),
+                  ),
+            ] else if (up?.mid case final mid?)
+              TextButton(
+                onPressed: () => Get.toNamed('/member?mid=$mid'),
+                child: Text(up?.uname ?? 'UP 主'),
+              ),
+            if (stat != null) ...[
+              StatWidget(type: .play, value: stat.view),
+              StatWidget(type: .danmaku, value: stat.danmaku),
+            ],
+            if (isPgc) _followButton(),
+          ],
+        ),
+        TvVideoActions(
+          leading: [
+            if (isPgc) ...[
+              Obx(() => TvVideoAction(
+                label: '点赞',
+                detail: stat == null ? null : NumUtils.numFormat(stat.like),
+                selected: introController.hasLike.value,
+                onPressed: introController.actionLikeVideo,
+                onLongPress: introController.actionTriple,
+              )),
+              Obx(() => TvVideoAction(
+                label: '投币',
+                detail: stat == null ? null : NumUtils.numFormat(stat.coin),
+                selected: introController.hasCoin,
+                onPressed: introController.actionCoinVideo,
+              )),
+            ],
+          ],
+          favorite: Obx(() {
+            final selected = isPgc ? introController.hasFav.value : introController.isFav.value;
+            return TvVideoAction(
+              label: '收藏',
+              detail: stat == null ? null : NumUtils.numFormat(stat.favorite),
+              selected: selected,
+              onPressed: isPgc
+                  ? () => introController.showFavBottomSheet(context)
+                  : () => introController.onFavPugv(selected),
+              onLongPress: isPgc
+                  ? () => introController.showFavBottomSheet(context, isLongPress: true)
+                  : null,
+            );
+          }),
+          comment: widget.tvComment,
+          watchLater: Obx(() => TvVideoAction(
+            label: '稍后再看',
+            selected: introController.hasLater.value,
+            onPressed: () => introController.handleAction(introController.viewLater),
+          )),
+          trailing: [
+            if (isPgc)
+              TvVideoAction(label: '缓存', onPressed: () => videoDetailCtr.onDownload(context)),
+            if (isPgc)
+              TvVideoAction(label: '详细资料', onPressed: () => widget.showIntroDetail(item, introController.videoTags.value)),
+          ],
+        ),
+        if (description != null && description.isNotEmpty)
+          Text(description, style: const TextStyle(height: 1.4)),
+      ],
+    );
+  }
+
+  Widget? _buildBrief(PgcInfoModel item, {double? availableWidth}) {
     final img = item.brief?.img;
     if (img != null && img.isNotEmpty) {
-      final maxWidth = widget.maxWidth - 24;
+      final maxWidth = availableWidth ?? widget.maxWidth - 24;
       double padding = max(0, maxWidth - 400);
       final imgWidth = maxWidth - padding;
       padding = padding / 2;
@@ -214,53 +324,48 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
     );
   }
 
+  Widget _followButton() => Obx(() {
+    final isFollowed = introController.isFollowed.value;
+    final followStatus = introController.followStatus.value;
+    final label = isFollowed ? '已${introController.pgcType}' : introController.pgcType;
+    final VoidCallback? onPressed = followStatus == -1
+        ? null
+        : () {
+            if (isFollowed) {
+              showPgcFollowDialog(
+                context: context,
+                type: introController.pgcType,
+                followStatus: followStatus,
+                onUpdateStatus: (status) {
+                  if (status == -1) {
+                    introController.pgcDel();
+                  } else {
+                    introController.pgcUpdate(status);
+                  }
+                },
+              );
+            } else {
+              introController.pgcAdd();
+            }
+          };
+    if (widget.tvLayout) {
+      return TvVideoAction(label: label, selected: isFollowed, onPressed: onPressed);
+    }
+    return FilledButton.tonal(
+      style: FilledButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        visualDensity: VisualDensity.compact,
+        foregroundColor: isFollowed ? colorScheme.outline : null,
+        backgroundColor: isFollowed ? colorScheme.onInverseSurface : null,
+      ),
+      onPressed: onPressed,
+      child: Text(label),
+    );
+  });
+
   Widget _buildInfoPanel(bool isPortrait, PgcInfoModel item) {
     if (introController.isPgc) {
-      Widget subBtn() => Obx(
-        () {
-          final isFollowed = introController.isFollowed.value;
-          final followStatus = introController.followStatus.value;
-          return FilledButton.tonal(
-            style: FilledButton.styleFrom(
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 10,
-              ),
-              visualDensity: VisualDensity.compact,
-              foregroundColor: isFollowed ? colorScheme.outline : null,
-              backgroundColor: isFollowed ? colorScheme.onInverseSurface : null,
-            ),
-            onPressed: followStatus == -1
-                ? null
-                : () {
-                    if (isFollowed) {
-                      showPgcFollowDialog(
-                        context: context,
-                        type: introController.pgcType,
-                        followStatus: followStatus,
-                        onUpdateStatus: (followStatus) {
-                          if (followStatus == -1) {
-                            introController.pgcDel();
-                          } else {
-                            introController.pgcUpdate(
-                              followStatus,
-                            );
-                          }
-                        },
-                      );
-                    } else {
-                      introController.pgcAdd();
-                    }
-                  },
-            child: Text(
-              isFollowed
-                  ? '已${introController.pgcType}'
-                  : introController.pgcType,
-            ),
-          );
-        },
-      );
       Widget title() => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 20,
@@ -273,7 +378,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          subBtn(),
+          _followButton(),
         ],
       );
       List<Widget> desc() => [

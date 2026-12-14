@@ -10,6 +10,7 @@ import 'package:PiliPlus/pages/popular_precious/controller.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class PopularPreciousPage extends StatefulWidget {
@@ -19,10 +20,10 @@ class PopularPreciousPage extends StatefulWidget {
   final bool _embedded;
 
   @override
-  State<PopularPreciousPage> createState() => _PopularPreciousPageState();
+  State<PopularPreciousPage> createState() => PopularPreciousPageState();
 }
 
-class _PopularPreciousPageState extends State<PopularPreciousPage>
+class PopularPreciousPageState extends State<PopularPreciousPage>
     with GridMixin {
   static int _nextControllerTag = 0;
   late final String _controllerTag = 'popular-precious-${_nextControllerTag++}';
@@ -40,9 +41,28 @@ class _PopularPreciousPageState extends State<PopularPreciousPage>
     super.dispose();
   }
 
+  bool _refreshing = false;
+
+  /// 电视端：顶栏再次确认当前页签时调用。
+  ///
+  /// 滚回页首后走 `RefreshIndicator.show → onRefresh` 的原链路，不另造
+  /// 刷新逻辑；在途标记和 `isLoading` 一起挡住遥控器连按。
+  Future<void> refreshFromTvTab() async {
+    if (_refreshing || _controller.isLoading) return;
+    _refreshing = true;
+    try {
+      final scroll = _controller.scrollController;
+      if (scroll.hasClients) scroll.jumpTo(0);
+      await _controller.showRefresh();
+    } finally {
+      _refreshing = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final body = refreshIndicator(
+      key: _controller.refreshKey,
       onRefresh: _controller.onRefresh,
       child: CustomScrollView(
         controller: widget._embedded ? _controller.scrollController : null,
@@ -57,7 +77,7 @@ class _PopularPreciousPageState extends State<PopularPreciousPage>
     return widget._embedded
         ? body
         : SimpleScaffold(
-            appBar: AppBar(title: const Text('入站必刷')),
+            appBar: FloraAppBar(title: const Text('入站必刷')),
             body: body,
           );
   }

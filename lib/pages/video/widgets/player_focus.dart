@@ -28,6 +28,7 @@ class PlayerFocus extends StatelessWidget {
     this.onMenu,
     this.focusNode,
     this.onNavigateRight,
+    this.onNavigateDown,
   });
 
   final Widget child;
@@ -47,11 +48,9 @@ class PlayerFocus extends StatelessWidget {
   /// 外部传入的焦点节点，便于视频页在进入页面时主动把焦点交给播放器
   final FocusNode? focusNode;
 
-  /// 电视端两栏布局：播放器里**短按** → 把焦点移到右栏（对应「向右进右栏」）。
-  ///
-  /// 只有电视端两栏模式才传；不传时短按 → 仍按原逻辑快进 10 秒，行为完全不变。
-  /// 长按 → 仍然是原有的倍速，不抢这个动作。
-  final VoidCallback? onNavigateRight;
+  /// TV 详情页的短按导航。当前方向没有焦点目标时继续原有播控。
+  final ValueGetter<bool>? onNavigateRight;
+  final ValueGetter<bool>? onNavigateDown;
 
   static bool _shouldHandle(LogicalKeyboardKey logicalKey) {
     return logicalKey == LogicalKeyboardKey.tab ||
@@ -83,8 +82,12 @@ class PlayerFocus extends StatelessWidget {
         ),
         DirectionalFocusIntent: CallbackAction<DirectionalFocusIntent>(
           onInvoke: (intent) {
-            _moveByIntent(intent.direction);
-            onActivity?.call();
+            // 与硬件方向键一致：详情页右/下先把焦点移出播放器，
+            // 移走就不呼出覆盖控制层；没有候选时再走原来的播控。
+            if (!_tryNavigate(intent.direction)) {
+              _moveByIntent(intent.direction);
+              onActivity?.call();
+            }
             return null;
           },
         ),
@@ -93,17 +96,36 @@ class PlayerFocus extends StatelessWidget {
         focusNode: focusNode,
         autofocus: true,
         onKeyEvent: (node, event) {
+          // 电视端详情页：右/下短按先把焦点交给右栏/下方，和虚拟遥控的 Intent 路径一致。
+          // 右方向要等 keyup 才能和「长按倍速」区分：keydown 只登记长按计时，
+          // 这一下也先不呼出覆盖控制层，免得刚移走的焦点被覆盖层抢回去。
+          if (!isFullScreen &&
+              onNavigateRight != null &&
+              event.logicalKey == LogicalKeyboardKey.arrowRight) {
+            if (event is KeyDownEvent) {
+              _handleKey(context, event);
+              return KeyEventResult.handled;
+            }
+            if (event is KeyUpEvent) {
+              plPlayerController.cancelLongPressTimer();
+              if (!plPlayerController.longPressStatus.value &&
+                  _tryNavigate(TraversalDirection.right)) {
+                return KeyEventResult.handled;
+              }
+            }
+          }
+          // 向下短按：候选可用就直接移走焦点，不再调音量，
+          // 也就不会留下「keydown 开始、keyup 收尾」的音量长按配对。
+          if (!isFullScreen &&
+              onNavigateDown != null &&
+              event.logicalKey == LogicalKeyboardKey.arrowDown &&
+              event is KeyDownEvent &&
+              _tryNavigate(TraversalDirection.down)) {
+            return KeyEventResult.handled;
+          }
           final handled = _handleKey(context, event);
           if (handled || _shouldHandle(event.logicalKey)) {
-            // 电视端：**向右进右栏**在下面的两栏布局里由 onNavigateRight 负责，
-            // 这一下不要再呼出大号控制层，否则刚移进右栏的焦点会被控制层抢走。
-            final bool isNavigateRight = onNavigateRight != null &&
-                event.logicalKey == LogicalKeyboardKey.arrowRight;
-            // isNavigateRight 已经覆盖了「这一下是向右进右栏」，不需要额外的
-            // 实例状态位——那样会污染 StatelessWidget 的不可变性（const 构造会报错）。
-            if (!isNavigateRight) {
-              onActivity?.call();
-            }
+            onActivity?.call();
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
@@ -136,6 +158,21 @@ class PlayerFocus extends StatelessWidget {
         _setVolume(isIncrease: true);
       case TraversalDirection.down:
         _setVolume(isIncrease: false);
+    }
+  }
+
+  /// 电视端详情页的方向短按导航：只有「非全屏 + 有对应回调 + 当前方向确有候选」
+  /// 才把焦点移出播放器并返回 true；返回 false 时调用方沿用原来的播控。
+  bool _tryNavigate(TraversalDirection direction) {
+    if (isFullScreen) return false;
+    switch (direction) {
+      case TraversalDirection.right:
+        return onNavigateRight?.call() ?? false;
+      case TraversalDirection.down:
+        return onNavigateDown?.call() ?? false;
+      case TraversalDirection.left:
+      case TraversalDirection.up:
+        return false;
     }
   }
 
@@ -278,10 +315,9 @@ class PlayerFocus extends StatelessWidget {
           if (hasPlayer) {
             if (plPlayerController.longPressStatus.value) {
               plPlayerController.setLongPressStatus(false);
-            } else if (onNavigateRight != null) {
-              // 电视端两栏布局：短按 → 焦点移到右栏（长按仍是倍速）
-              onNavigateRight!();
             } else {
+              // 详情页的「短按进右栏」已在 onKeyEvent 里先行处理；
+              // 走到这里说明没有可用候选，沿用原来的快进。
               plPlayerController.onForward(
                 plPlayerController.fastForBackwardDuration,
               );

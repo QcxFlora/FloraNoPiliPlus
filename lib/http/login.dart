@@ -40,7 +40,11 @@ abstract final class LoginHttp {
       'mobi_app': 'android_hd',
     };
     AppSign.appSign(params);
-    final res = await Request().post(Api.getTVCode, queryParameters: params);
+    final res = await Request().post(
+      Api.getTVCode,
+      queryParameters: params,
+      silent: true,
+    );
 
     if (res.data['code'] == 0) {
       try {
@@ -60,7 +64,11 @@ abstract final class LoginHttp {
       'local_id': '0',
     };
     AppSign.appSign(params);
-    final res = await Request().post(Api.qrcodePoll, queryParameters: params);
+    final res = await Request().post(
+      Api.qrcodePoll,
+      queryParameters: params,
+      silent: true,
+    );
     return {
       'status': res.data['code'] == 0,
       'code': res.data['code'],

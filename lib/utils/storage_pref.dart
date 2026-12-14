@@ -19,6 +19,7 @@ import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/models/common/super_chat_type.dart';
 import 'package:PiliPlus/models/common/super_resolution_type.dart';
+import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/cdn_type.dart';
@@ -90,18 +91,15 @@ abstract final class Pref {
         defaultValue: 0,
       )];
 
-  static int get _themeTypeInt => _setting.get(
-    SettingBoxKey.themeMode,
-    defaultValue: ThemeType.system.index,
-  );
+  static ThemeType get themeType {
+    final index = _setting.get(SettingBoxKey.themeMode);
+    if (index is int && index >= 0 && index < ThemeType.values.length) {
+      return ThemeType.values[index];
+    }
+    return PlatformUtils.isTv ? ThemeType.dark : ThemeType.system;
+  }
 
-  static ThemeType get themeType => ThemeType.values[_themeTypeInt];
-
-  static ThemeMode get themeMode => switch (_themeTypeInt) {
-    0 => ThemeMode.light,
-    1 => ThemeMode.dark,
-    _ => ThemeMode.system,
-  };
+  static ThemeMode get themeMode => themeType.toThemeMode;
 
   static List<double> get springDescription => List<double>.from(
     _setting.get(SettingBoxKey.springDescription) ??
@@ -366,11 +364,14 @@ abstract final class Pref {
   static int get dynamicPeriod =>
       _setting.get(SettingBoxKey.dynamicPeriod, defaultValue: 5);
 
-  static FlexSchemeVariant get schemeVariant =>
-      FlexSchemeVariant.values[_setting.get(
-        SettingBoxKey.schemeVariant,
-        defaultValue: FlexSchemeVariant.material3Legacy.index,
-      )];
+  static FlexSchemeVariant get schemeVariant {
+    if (PlatformUtils.isTv) return FlexSchemeVariant.tonalSpot;
+    final index = _setting.get(SettingBoxKey.schemeVariant);
+    if (index is int && index >= 0 && index < FlexSchemeVariant.values.length) {
+      return FlexSchemeVariant.values[index];
+    }
+    return FlexSchemeVariant.material3Legacy;
+  }
 
   static double get danmakuFontScaleFS => _setting.get(
     SettingBoxKey.danmakuFontScaleFS,
@@ -508,6 +509,10 @@ abstract final class Pref {
 
   static bool get searchSuggestion =>
       _setting.get(SettingBoxKey.searchSuggestion, defaultValue: true);
+
+  /// TV 搜索页是否使用页面内置键盘；关闭时使用系统输入法。
+  static bool get tvSearchBuiltinKeyboard =>
+      _setting.get(SettingBoxKey.tvSearchBuiltinKeyboard, defaultValue: true);
 
   static bool get showDecorate =>
       _setting.get(SettingBoxKey.showDecorate, defaultValue: true);
@@ -761,8 +766,12 @@ abstract final class Pref {
   static bool get p1080 =>
       _setting.get(SettingBoxKey.p1080, defaultValue: true);
 
-  static int get customColor =>
-      _setting.get(SettingBoxKey.customColor, defaultValue: 0);
+  static int get customColor {
+    final index = _setting.get(SettingBoxKey.customColor);
+    return index is int && index >= 0 && index < colorThemeTypes.length
+        ? index
+        : 0;
+  }
 
   static bool get enableSystemProxy =>
       _setting.get(SettingBoxKey.enableSystemProxy, defaultValue: false);

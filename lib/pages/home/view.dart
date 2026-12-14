@@ -2,11 +2,8 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/custom_height_widget.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
-import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
-import 'package:PiliPlus/models/common/home_tab_type.dart';
 import 'package:PiliPlus/pages/common/common_page.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
-import 'package:PiliPlus/pages/home/tv_recommendations.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
@@ -43,26 +40,6 @@ class _HomePageState extends CommonPageState<HomePage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    if (TvBrowseScope.maybeOf(context) != null) {
-      return TabBarView(
-        controller: _homeController.tabController,
-        physics: const NeverScrollableScrollPhysics(),
-        children: [
-          for (final tab in _homeController.tabs)
-            ListenableBuilder(
-              key: ValueKey(tab),
-              listenable: _homeController.tabController,
-              child: tab == HomeTabType.rcmd
-                  ? const TvRecommendations()
-                  : tab.page,
-              builder: (context, child) => ExcludeFocus(
-                excluding: _homeController.tabs[_homeController.tabController.index] != tab,
-                child: child!,
-              ),
-            ),
-        ],
-      );
-    }
     Widget tabBar;
     if (_homeController.tabs.length > 1) {
       tabBar = Padding(

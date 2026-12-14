@@ -10,6 +10,7 @@ import 'package:PiliPlus/utils/utils.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class LiveDmBlockPage extends StatefulWidget {
@@ -51,7 +52,7 @@ class _LiveDmBlockPageState extends State<LiveDmBlockPage> {
     );
 
     return SimpleScaffold(
-      appBar: AppBar(title: const Text('弹幕屏蔽')),
+      appBar: FloraAppBar(title: const Text('弹幕屏蔽')),
       body: Padding(
         padding: .only(left: padding.left, right: padding.right),
         child: Column(

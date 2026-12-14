@@ -13,6 +13,10 @@ on:
                 required: false
                 default: ""
                 type: string
+            tv32_only:
+                description: "只构建 32 位电视测试 APK，不建 Release"
+                type: boolean
+                default: false
 
 jobs:
     android:
@@ -54,12 +58,18 @@ jobs:
 
             # ---------- 电视端：按 ABI 拆分 ----------
             - name: 构建电视端 APK
+              env:
+                  TV32_ONLY: ${{ inputs.tv32_only }}
               run: |
+                  abi_args=()
+                  if [[ "$TV32_ONLY" == true ]]; then
+                    abi_args=(--target-platform android-arm)
+                  fi
                   # Maven Central 经常对 CI 返回 429（限流），不是代码问题。
                   # 包一层重试，别让一次限流白跑十几分钟构建。
                   for attempt in 1 2 3; do
                     if flutter build apk --release \
-                      --split-per-abi \
+                      --split-per-abi "${abi_args[@]}" \
                       --dart-define-from-file=pili_release.json \
                       --no-pub; then
                       break
@@ -83,6 +93,7 @@ jobs:
 
             # ---------- 手机测试包：32 + 64 合包 ----------
             - name: 构建手机测试包
+              if: ${{ !inputs.tv32_only }}
               run: |
                   # Maven Central 经常对 CI 返回 429（限流），不是代码问题。
                   # 包一层重试，别让一次限流白跑十几分钟构建。
@@ -106,6 +117,7 @@ jobs:
                   ls -lh FloraNoPiliPlus_Test_universal.apk
 
             - name: 上传 TV arm64
+              if: ${{ !inputs.tv32_only }}
               uses: actions/upload-artifact@v7
               with:
                   archive: false
@@ -118,8 +130,10 @@ jobs:
                   archive: false
                   name: TV_armeabi-v7a
                   path: FloraNoPiliPlus_TV_armeabi-v7a.apk
+                  if-no-files-found: error
 
             - name: 上传 测试包
+              if: ${{ !inputs.tv32_only }}
               uses: actions/upload-artifact@v7
               with:
                   archive: false
@@ -128,6 +142,7 @@ jobs:
 
     phone:
         name: Build Phone
+        if: ${{ !inputs.tv32_only }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -149,16 +164,13 @@ jobs:
                   flutter-version-file: pubspec.yaml
                   cache: true
 
-            # phone/ 目录只提交 Dart 源码，Android 脚手架在构建时生成，
-            # 避免仓库里塞一整套 gradle wrapper
+            # 构建时生成 Android 脚手架，再应用手机端的原生代码。
             - name: 生成 Android 脚手架
               run: |
                   flutter create --platforms=android --org com.qcxflora \
                     --project-name flora_phone /tmp/phone_scaffold
                   cp -r /tmp/phone_scaffold/android phone/
-                  # 老手机也要能装
-                  sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/' \
-                    phone/android/app/build.gradle.kts
+                  # 保留 Flutter 模板 minSdk（相机插件要求 Android API 23 或更新）。
                   # 桌面上显示的名字（Flutter 模板把 label 直接写在 manifest 里，没有 strings.xml）
                   sed -i 's/android:label="flora_phone"/android:label="Flora 配对"/' \
                     phone/android/app/src/main/AndroidManifest.xml
@@ -182,6 +194,9 @@ jobs:
                   grep -q 'usesCleartextTraffic' "$MANIFEST" || {
                       echo "::error::明文 HTTP 放行注入失败"; exit 1; }
                   grep -n 'INTERNET\|usesCleartextTraffic' "$MANIFEST"
+
+            - name: 接入手机配对前台服务与播放器
+              run: python3 tools/apply_phone_android_overlay.py
 
             # 手机端也要用固定签名，否则每次构建签名都不一样，装了新版盖不上旧版
             - name: 固定签名
@@ -208,6 +223,8 @@ jobs:
                   mv build/app/outputs/flutter-apk/app-release.apk \
                      ../FloraNoPiliPlus_Phone_universal.apk
                   ls -lh ../FloraNoPiliPlus_Phone_universal.apk
+            - name: 验证发布 APK 的权限
+              run: bash tools/check_phone_android.sh FloraNoPiliPlus_Phone_universal.apk
             - name: 上传 手机配对端
               uses: actions/upload-artifact@v7
               with:
@@ -217,7 +234,7 @@ jobs:
 
     release:
         name: Publish Release
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' }}
+        if: ${{ !inputs.tv32_only && inputs.tag != '' }}
         needs: [android, phone]
         runs-on: ubuntu-latest
         permissions:
@@ -256,8 +273,7 @@ jobs:
                       | `FloraNoPiliPlus_Phone_universal.apk` | 手机配对端，32+64 合包（Fluent 风格） |
                       | `FloraNoPiliPlus_Test_universal.apk` | 手机测试包，32+64 合包，禁触控 + 虚拟遥控器 |
 
-                      **手机配对端**：装在同 WiFi 的手机上，电视端设置 →「手机配对」会显示 IP、端口和 6 位配对码，
-                      填进去即可。配对后可以下发代理与 WebDAV 备份配置，电视端不用打字。
+                      **手机配对端**：手机与电视或电脑连接同一局域网，在「设置 → 手机配对」显示二维码后用手机扫码。配对完成后，在手机上调整代理、执行 WebDAV 备份和启动息屏保活。
 
                       **测试包**：界面是电视布局，触控被完全屏蔽，只能用右下角虚拟遥控器
                       （▲▼◀▶ 移动焦点、OK 确认、返回退出）。

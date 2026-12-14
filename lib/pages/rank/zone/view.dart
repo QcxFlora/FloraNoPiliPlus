@@ -23,10 +23,10 @@ class ZonePage extends StatefulWidget {
   final int? seasonType;
 
   @override
-  State<ZonePage> createState() => _ZonePageState();
+  State<ZonePage> createState() => ZonePageState();
 }
 
-class _ZonePageState extends State<ZonePage>
+class ZonePageState extends State<ZonePage>
     with AutomaticKeepAliveClientMixin, GridMixin {
   late final ZoneController controller;
 
@@ -42,6 +42,25 @@ class _ZonePageState extends State<ZonePage>
 
   @override
   bool get wantKeepAlive => true;
+
+  bool _refreshing = false;
+
+  /// 电视端：顶栏再次确认当前榜单时调用。
+  ///
+  /// 和下拉刷新走同一条 controller 路径（[ZoneController.showRefresh]
+  /// → `onRefresh`），不新造刷新逻辑；在途标记 + controller 的 `isLoading`
+  /// 一起挡住遥控器连按造成的重复请求。
+  Future<void> refreshFromTvTab() async {
+    if (_refreshing || controller.isLoading) return;
+    _refreshing = true;
+    try {
+      final scroll = controller.scrollController;
+      if (scroll.hasClients) scroll.jumpTo(0);
+      await controller.showRefresh();
+    } finally {
+      _refreshing = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

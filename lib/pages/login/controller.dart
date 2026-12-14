@@ -36,7 +36,7 @@ class LoginPageController extends GetxController
   late final TabController tabController;
 
   late final CaptchaDataModel captchaData = CaptchaDataModel();
-  late final RxInt qrCodeLeftTime = 180.obs;
+  late final RxInt qrCodeLeftTime = _qrLifetimeSeconds.obs;
   late final RxString statusQRCode = ''.obs;
 
   late var selectedCountryCodeId = Login.dialPrefix.first;
@@ -44,26 +44,56 @@ class LoginPageController extends GetxController
   late final RxInt smsSendCooldown = 0.obs;
   late int smsSendTimestamp = 0;
 
-  // 定时器
-  Timer? qrCodeTimer;
-  Timer? smsSendCooldownTimer;
+  static const _qrLifetimeSeconds = 180;
+  static const _qrTabIndex = 2;
 
-  bool _isReq = false;
+  Timer? _qrCodeTimer;
+  Timer? smsSendCooldownTimer;
+  int _qrSession = 0;
+  bool _isFetchingQr = false;
+  bool _isSavingQr = false;
   bool _isVerifyingCaptcha = false;
+  ModalRoute<dynamic>? _loginRoute;
+  BuildContext? _loginContext;
+
+  bool get _qrSelected =>
+      PlatformUtils.isTv || tabController.index == _qrTabIndex;
+  bool get _canUseOtherMethods => !PlatformUtils.isTv && !isClosed;
 
   @override
   void onInit() {
     super.onInit();
-    tabController = TabController(length: 4, vsync: this)
-      ..addListener(_handleTabChange);
+    if (!PlatformUtils.isTv) {
+      tabController = TabController(length: 4, vsync: this)
+        ..addListener(_handleTabChange);
+    }
+  }
+
+  void attachLoginRoute(BuildContext context, ModalRoute<dynamic>? route) {
+    _loginContext = context;
+    if (identical(_loginRoute, route)) return;
+    _loginRoute = route;
+    if (PlatformUtils.isTv) unawaited(refreshQRCode());
+  }
+
+  BuildContext? get _currentLoginContext {
+    final context = _loginContext;
+    return !isClosed &&
+            _loginRoute?.isCurrent == true &&
+            context?.mounted == true
+        ? context
+        : null;
   }
 
   @override
   void onClose() {
-    tabController
-      ..removeListener(_handleTabChange)
-      ..dispose();
-    qrCodeTimer?.cancel();
+    if (!PlatformUtils.isTv) {
+      tabController
+        ..removeListener(_handleTabChange)
+        ..dispose();
+    }
+    _qrCodeTimer?.cancel();
+    _loginRoute = null;
     smsSendCooldownTimer?.cancel();
     telTextController.dispose();
     usernameTextController.dispose();
@@ -73,49 +103,126 @@ class LoginPageController extends GetxController
     super.onClose();
   }
 
-  Future<void> refreshQRCode() async {
-    final res = await LoginHttp.getHDcode();
-    if (res case Success(:final response)) {
-      qrCodeTimer?.cancel();
-      codeInfo.value = res;
-      qrCodeTimer = Timer.periodic(const Duration(milliseconds: 1000), (t) {
-        final left = 180 - t.tick;
-        if (left <= 0) {
-          t.cancel();
-          statusQRCode.value = '二维码已过期，请刷新';
-          qrCodeLeftTime.value = 0;
-          return;
-        }
-        qrCodeLeftTime.value = left;
-        if (_isReq || tabController.index != 2) return;
+  bool _isCurrentQrSession(int session) =>
+      !isClosed && _loginRoute?.isActive == true && session == _qrSession;
 
-        _isReq = true;
-        LoginHttp.codePoll(response.authCode).then((value) async {
-          _isReq = false;
-          if (value['status']) {
-            t.cancel();
-            statusQRCode.value = '扫码成功';
-            await setAccount(
-              value['data'],
-              value['data']['cookie_info']['cookies'],
-            );
-            Get.back();
-          } else if (value['code'] == 86038) {
-            t.cancel();
-            qrCodeLeftTime.value = 0;
-          } else {
-            statusQRCode.value = value['msg'];
+  Future<void> refreshQRCode() async {
+    if (isClosed ||
+        _loginRoute?.isActive != true ||
+        _isFetchingQr ||
+        _isSavingQr) {
+      return;
+    }
+    final session = ++_qrSession;
+    _qrCodeTimer?.cancel();
+    _isFetchingQr = true;
+    codeInfo.value = LoadingState.loading();
+    qrCodeLeftTime.value = 0;
+    statusQRCode.value = '';
+    try {
+      final res = await LoginHttp.getHDcode();
+      if (!_isCurrentQrSession(session)) return;
+      codeInfo.value = res;
+      if (res case Success(:final response)) {
+        qrCodeLeftTime.value = _qrLifetimeSeconds;
+        var polling = false;
+        _qrCodeTimer = Timer.periodic(const Duration(seconds: 1), (
+          timer,
+        ) async {
+          if (!_isCurrentQrSession(session)) {
+            timer.cancel();
+            return;
+          }
+          final left = _qrLifetimeSeconds - timer.tick;
+          if (left <= 0) {
+            _expireQrCode(timer);
+            return;
+          }
+          qrCodeLeftTime.value = left;
+          if (polling || !_qrSelected || _loginRoute?.isCurrent != true) return;
+          polling = true;
+          try {
+            await _pollQrCode(response.authCode, session, timer);
+          } finally {
+            polling = false;
           }
         });
-      });
+      }
+    } catch (_) {
+      if (_isCurrentQrSession(session) && _loginRoute?.isCurrent == true) {
+        codeInfo.value = const Error('获取二维码失败，请重试');
+      }
+    } finally {
+      _isFetchingQr = false;
+    }
+  }
+
+  void _expireQrCode(Timer timer) {
+    timer.cancel();
+    qrCodeLeftTime.value = 0;
+    statusQRCode.value = '二维码已过期，请刷新';
+  }
+
+  Future<void> _pollQrCode(String authCode, int session, Timer timer) async {
+    try {
+      final value = await LoginHttp.codePoll(authCode);
+      if (!_isCurrentQrSession(session) ||
+          !timer.isActive ||
+          !_qrSelected ||
+          _loginRoute?.isCurrent != true) {
+        return;
+      }
+      if (value['status'] == true) {
+        timer.cancel();
+        _isSavingQr = true;
+        statusQRCode.value = '扫码成功';
+        try {
+          await _setAccount(
+            value['data'],
+            value['data']['cookie_info']['cookies'],
+          );
+          // The Hive write can outlive this route: re-check session/route and
+          // use the live page context, never the global one.
+          if (!_isCurrentQrSession(session)) return;
+          final route = _loginRoute;
+          if (route?.isCurrent != true) return;
+          final context = _currentLoginContext;
+          if (context == null || !context.mounted) return;
+          await _showLoginSuccess(context);
+          if (!_isCurrentQrSession(session) || route?.isCurrent != true) return;
+          await route!.navigator?.maybePop();
+        } finally {
+          _isSavingQr = false;
+        }
+      } else if (value['code'] == 86038) {
+        _expireQrCode(timer);
+      } else if (value['code'] == null) {
+        // Transport failure: local wording only, never the raw error text.
+        statusQRCode.value = '网络异常，请稍后重试';
+      } else if (PlatformUtils.isTv) {
+        // The TV status line only needs local wording; do not surface a
+        // server/transport message that may carry internal detail.
+        statusQRCode.value = switch (value['code']) {
+          86090 => '已扫码，请在手机上确认登录',
+          86101 => '等待扫码',
+          _ => '登录状态异常，请刷新二维码后重试',
+        };
+      } else {
+        statusQRCode.value = value['msg'] as String? ?? '';
+      }
+    } catch (_) {
+      if (_isCurrentQrSession(session) && _loginRoute?.isCurrent == true) {
+        timer.cancel();
+        qrCodeLeftTime.value = 0;
+        statusQRCode.value = '';
+        codeInfo.value = const Error('扫码登录失败，请刷新二维码后重试');
+      }
     }
   }
 
   void _handleTabChange() {
-    if (tabController.index == 2) {
-      if (qrCodeTimer == null || !qrCodeTimer!.isActive) {
-        refreshQRCode();
-      }
+    if (_qrSelected && _qrCodeTimer?.isActive != true) {
+      unawaited(refreshQRCode());
     }
   }
 
@@ -126,7 +233,7 @@ class LoginPageController extends GetxController
     VoidCallback onSuccess, {
     bool canRefreshRegistration = false,
   }) async {
-    if (_isVerifyingCaptcha || isClosed) return;
+    if (!_canUseOtherMethods || _isVerifyingCaptcha) return;
     _isVerifyingCaptcha = true;
     var succeeded = false;
     try {
@@ -210,6 +317,7 @@ class LoginPageController extends GetxController
 
   // cookie登录
   Future<void> loginByCookie() async {
+    if (!_canUseOtherMethods) return;
     if (cookieTextController.text.isEmpty) {
       SmartDialog.showToast('cookie不能为空');
       return;
@@ -218,9 +326,7 @@ class LoginPageController extends GetxController
       final result = await Request().get(
         "/x/member/web/account",
         options: Options(
-          headers: {
-            "cookie": validateCookie(cookieTextController.text),
-          },
+          headers: {"cookie": validateCookie(cookieTextController.text)},
           extra: {'account': AnonymousAccount()},
         ),
       );
@@ -254,6 +360,7 @@ class LoginPageController extends GetxController
 
   // app端密码登录
   Future<void> loginByPassword() async {
+    if (!_canUseOtherMethods) return;
     String username = usernameTextController.text;
     String password = passwordTextController.text;
     if (username.isEmpty || password.isEmpty) {
@@ -371,32 +478,27 @@ class LoginPageController extends GetxController
                     return;
                   }
 
-                  getCaptcha(
-                    geeGt,
-                    geeChallenge,
-                    () async {
-                      final safeCenterSendSmsCodeRes =
-                          await LoginHttp.safeCenterSmsCode(
-                            tmpCode: currentUri.queryParameters['tmp_token']!,
-                            geeChallenge: captchaData.geetest?.challenge,
-                            geeSeccode: captchaData.seccode,
-                            geeValidate: captchaData.validate,
-                            recaptchaToken: captchaData.token,
-                            refererUrl: url,
-                          );
-                      if (!safeCenterSendSmsCodeRes['status']) {
-                        SmartDialog.showToast(
-                          "发送短信验证码失败，请尝试其它登录方式\n"
-                          "(${safeCenterSendSmsCodeRes['code']}) ${safeCenterSendSmsCodeRes['msg']}",
+                  getCaptcha(geeGt, geeChallenge, () async {
+                    final safeCenterSendSmsCodeRes =
+                        await LoginHttp.safeCenterSmsCode(
+                          tmpCode: currentUri.queryParameters['tmp_token']!,
+                          geeChallenge: captchaData.geetest?.challenge,
+                          geeSeccode: captchaData.seccode,
+                          geeValidate: captchaData.validate,
+                          recaptchaToken: captchaData.token,
+                          refererUrl: url,
                         );
-                        return;
-                      }
-                      SmartDialog.showToast("短信验证码已发送，请查收");
-                      captchaKey =
-                          safeCenterSendSmsCodeRes['data']['captcha_key'];
-                    },
-                    canRefreshRegistration: true,
-                  );
+                    if (!safeCenterSendSmsCodeRes['status']) {
+                      SmartDialog.showToast(
+                        "发送短信验证码失败，请尝试其它登录方式\n"
+                        "(${safeCenterSendSmsCodeRes['code']}) ${safeCenterSendSmsCodeRes['msg']}",
+                      );
+                      return;
+                    }
+                    SmartDialog.showToast("短信验证码已发送，请查收");
+                    captchaKey =
+                        safeCenterSendSmsCodeRes['data']['captcha_key'];
+                  }, canRefreshRegistration: true);
                 },
               ),
               TextButton(
@@ -452,11 +554,10 @@ class LoginPageController extends GetxController
                   Get.back();
                   SmartDialog.showToast('正在保存身份信息');
                   TextInput.finishAutofillContext();
-                  await setAccount(
+                  await _saveAndClose(
                     data['token_info'],
                     data['cookie_info']['cookies'],
                   );
-                  Get.back();
                 },
                 child: const Text("确认"),
               ),
@@ -474,8 +575,7 @@ class LoginPageController extends GetxController
       }
       SmartDialog.showToast('正在保存身份信息');
       TextInput.finishAutofillContext();
-      await setAccount(data['token_info'], data['cookie_info']['cookies']);
-      Get.back();
+      await _saveAndClose(data['token_info'], data['cookie_info']['cookies']);
     } else {
       // handle login result
       switch (res['code']) {
@@ -502,6 +602,7 @@ class LoginPageController extends GetxController
 
   // 短信验证码登录
   Future<void> loginBySmsCode() async {
+    if (!_canUseOtherMethods) return;
     if (telTextController.text.isEmpty) {
       SmartDialog.showToast('手机号不能为空');
       return;
@@ -533,10 +634,8 @@ class LoginPageController extends GetxController
       key: key,
     );
     if (res['status']) {
-      SmartDialog.showToast('登录成功');
       final data = res['data'];
-      await setAccount(data['token_info'], data['cookie_info']['cookies']);
-      Get.back();
+      await _saveAndClose(data['token_info'], data['cookie_info']['cookies']);
     } else {
       SmartDialog.showToast(res['msg']);
     }
@@ -544,6 +643,7 @@ class LoginPageController extends GetxController
 
   // app端验证码
   Future<void> sendSmsCode() async {
+    if (!_canUseOtherMethods) return;
     if (telTextController.text.isEmpty) {
       SmartDialog.showToast('手机号不能为空');
       return;
@@ -672,24 +772,50 @@ class LoginPageController extends GetxController
         captchaData.token?.isNotEmpty == true;
   }
 
-  Future<void> setAccount(Map tokenInfo, List cookieInfo) async {
+  /// Persists the account (Hive + in-memory slots) and returns it.
+  ///
+  /// UI is the caller's job: the QR flow must re-check the live session/route
+  /// after the Hive write before showing anything.
+  Future<LoginAccount> _setAccount(Map tokenInfo, List cookieInfo) async {
     final account = LoginAccount(
       BiliCookieJar.fromList(cookieInfo),
       tokenInfo['access_token'],
       tokenInfo['refresh_token'],
     );
-    await Future.wait([?account.onChange(), AnonymousAccount().delete()]);
-    for (int i = 0; i < AccountType.values.length; i++) {
-      if (Accounts.accountMode[i].mid == account.mid) {
-        Accounts.accountMode[i] = account;
-      }
+    await Accounts.saveLogin(account);
+    // Keep the anonymous cleanup separate: its failure must not roll back a
+    // login that is already persisted.
+    try {
+      await AnonymousAccount().delete();
+    } catch (e) {
+      if (kDebugMode) debugPrint('清理匿名账号失败: $e');
     }
+    return account;
+  }
+
+  /// Post-save UI for the in-page login methods. The caller passes a context
+  /// it has validated; no global context is used.
+  Future<void> _showLoginSuccess(BuildContext context) async {
+    if (!context.mounted) return;
     if (Accounts.main.isLogin) {
       SmartDialog.showToast('登录成功');
-    } else {
-      SmartDialog.showToast('登录成功, 请先设置账号模式');
-      await switchAccountDialog(Get.context!);
+      return;
     }
+    SmartDialog.showToast('登录成功, 请先设置账号模式');
+    await switchAccountDialog(context);
+  }
+
+  /// Shared non-QR flow: save, show the result on the still-live login page,
+  /// then close it.
+  Future<void> _saveAndClose(Map tokenInfo, List cookieInfo) async {
+    await _setAccount(tokenInfo, cookieInfo);
+    if (isClosed) return;
+    final context = _currentLoginContext;
+    if (context != null && context.mounted) {
+      await _showLoginSuccess(context);
+    }
+    if (isClosed || _loginRoute?.isCurrent != true) return;
+    Get.back();
   }
 
   static Future<void>? switchAccountDialog(BuildContext parentContext) {
@@ -700,9 +826,7 @@ class LoginPageController extends GetxController
     final selectAccount = List.of(Accounts.accountMode);
     final options = {
       AnonymousAccount(): '0',
-      ...Accounts.account.toMap().map(
-        (k, v) => MapEntry(v, k as String),
-      ),
+      ...Accounts.account.toMap().map((k, v) => MapEntry(v, k as String)),
     };
     bool quickSelect = selectAccount.every((e) => e == selectAccount.first);
     return showDialog(

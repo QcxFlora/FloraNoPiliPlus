@@ -1,7 +1,7 @@
+import 'package:PiliPlus/pages/fav/controller_scope.dart';
 import 'package:PiliPlus/pages/fav/note/child_view.dart';
 import 'package:PiliPlus/pages/fav/note/controller.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
-import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FavNotePage extends StatefulWidget {
@@ -14,14 +14,28 @@ class FavNotePage extends StatefulWidget {
 class _FavNotePageState extends State<FavNotePage>
     with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin {
   late final TabController _tabController;
+  bool _selectionBound = false;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(
-      length: 2,
-      vsync: this,
-    );
+    _tabController = TabController(length: 2, vsync: this);
+  }
+
+  /// 把当前内层页签告诉本页作用域，供外层收藏栏重按时刷新对应的
+  /// [FavNoteController]（未发布 / 公开各有独立 list tag）。
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_selectionBound) return;
+    _selectionBound = true;
+    final controllers = FavControllerScope.of(context);
+    void syncSelection() {
+      controllers.noteIsPublish = _tabController.index == 1;
+    }
+
+    syncSelection();
+    _tabController.addListener(syncSelection);
   }
 
   @override
@@ -62,9 +76,8 @@ class _FavNotePageState extends State<FavNotePage>
                 ),
                 indicatorSize: TabBarIndicatorSize.tab,
                 labelStyle:
-                    TabBarTheme.of(
-                      context,
-                    ).labelStyle?.copyWith(fontSize: 14) ??
+                    TabBarTheme.of(context).labelStyle
+                        ?.copyWith(fontSize: 14) ??
                     const TextStyle(fontSize: 14),
                 labelColor: theme.colorScheme.onSecondaryContainer,
                 unselectedLabelColor: theme.colorScheme.outline,
@@ -73,13 +86,12 @@ class _FavNotePageState extends State<FavNotePage>
                   Tab(text: '公开笔记'),
                 ],
                 onTap: (index) {
-                  try {
-                    if (!_tabController.indexIsChanging) {
-                      Get.find<FavNoteController>(
-                        tag: index == 0 ? 'false' : 'true',
-                      ).scrollController.animToTop();
-                    }
-                  } catch (_) {}
+                  if (!_tabController.indexIsChanging) {
+                    FavControllerScope.of(context)
+                        .find<FavNoteController>(list: (index == 1).toString())
+                        ?.scrollController
+                        .animToTop();
+                  }
                 },
               ),
             ),

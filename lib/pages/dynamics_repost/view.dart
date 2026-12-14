@@ -16,6 +16,7 @@ import 'package:PiliPlus/pages/dynamics_mention/controller.dart';
 import 'package:PiliPlus/pages/emote/controller.dart';
 import 'package:PiliPlus/pages/emote/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -289,28 +290,30 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: SizedBox(
-                  width: 34,
-                  height: 34,
-                  child: IconButton(
-                    tooltip: '返回',
-                    style: ButtonStyle(
-                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-                      backgroundColor: WidgetStatePropertyAll(
-                        theme.colorScheme.secondaryContainer,
+              // TV 不画屏幕返回键：返回只走遥控器 Back / Esc / 鼠标侧键。
+              if (!PlatformUtils.isTv)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: IconButton(
+                      tooltip: '返回',
+                      style: ButtonStyle(
+                        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                        backgroundColor: WidgetStatePropertyAll(
+                          theme.colorScheme.secondaryContainer,
+                        ),
                       ),
-                    ),
-                    onPressed: Get.back,
-                    icon: Icon(
-                      Icons.arrow_back_outlined,
-                      size: 18,
-                      color: theme.colorScheme.onSecondaryContainer,
+                      onPressed: Get.back,
+                      icon: Icon(
+                        Icons.arrow_back_outlined,
+                        size: 18,
+                        color: theme.colorScheme.onSecondaryContainer,
+                      ),
                     ),
                   ),
                 ),
-              ),
               Center(
                 child: Text(
                   widget.rid != null ? '分享至动态' : '转发动态',

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart'
     show TextInputFormatter, LengthLimitingTextInputFormatter;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart' hide showTimePicker;
 
 class CreateReservePage extends StatefulWidget {
@@ -48,7 +49,7 @@ class _CreateReservePageState extends State<CreateReservePage> {
       const SizedBox(height: 10),
     ];
     return SimpleScaffold(
-      appBar: AppBar(title: const Text('添加直播预约')),
+      appBar: FloraAppBar(title: const Text('添加直播预约')),
       body: ListView(
         padding: EdgeInsets.only(
           top: 16,

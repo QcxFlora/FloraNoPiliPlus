@@ -5,13 +5,15 @@ import 'package:PiliPlus/models/model_hot_video_item.dart';
 import 'package:PiliPlus/models_new/popular/popular_series_list/list.dart';
 import 'package:PiliPlus/models_new/popular/popular_series_one/config.dart';
 import 'package:PiliPlus/models_new/popular/popular_series_one/data.dart';
+import 'package:PiliPlus/pages/common/common_controller.dart'
+    show RefreshImplMixin;
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:get/get.dart';
 
 class PopularSeriesController
     extends CommonListController<PopularSeriesOneData, HotVideoItemModel>
-    with ReloadMixin {
+    with ReloadMixin, RefreshImplMixin {
   late int number;
 
   final config = Rxn<PopularSeriesConfig>();

@@ -6,6 +6,7 @@ import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart'
     show m3eLoading;
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/fav/fav_topic/topic_item.dart';
+import 'package:PiliPlus/pages/fav/controller_scope.dart';
 import 'package:PiliPlus/pages/fav/topic/controller.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -22,7 +23,8 @@ class FavTopicPage extends StatefulWidget {
 
 class _FavTopicPageState extends State<FavTopicPage>
     with AutomaticKeepAliveClientMixin {
-  final FavTopicController _controller = Get.put(FavTopicController());
+  late final FavTopicController _controller = FavControllerScope.of(context)
+      .put(FavTopicController.new);
 
   @override
   bool get wantKeepAlive => true;
@@ -66,10 +68,7 @@ class _FavTopicPageState extends State<FavTopicPage>
   ) {
     return switch (loadingState) {
       Loading() => const SliverToBoxAdapter(
-        child: SizedBox(
-          height: 125,
-          child: m3eLoading,
-        ),
+        child: SizedBox(height: 125, child: m3eLoading),
       ),
       Success(:final response) =>
         response != null && response.isNotEmpty
@@ -102,9 +101,7 @@ class _FavTopicPageState extends State<FavTopicPage>
                       onSecondaryTap: PlatformUtils.isMobile
                           ? null
                           : onLongPress,
-                      borderRadius: const BorderRadius.all(
-                        Radius.circular(6),
-                      ),
+                      borderRadius: const BorderRadius.all(Radius.circular(6)),
                       child: Container(
                         alignment: Alignment.centerLeft,
                         padding: const EdgeInsets.symmetric(

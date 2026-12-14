@@ -96,16 +96,30 @@ class LoginAccount extends Account {
       cookieJar.domainCookies['bilibili.com']!['/']!['bili_jct']!.cookie.value;
 
   bool _hasDelete = false;
+  bool _superseded = false;
+
+  /// Marks this object as replaced by a newer login for the same MID.
+  ///
+  /// In-flight responses may still hold it and would otherwise write its stale
+  /// cookies/tokens back over the fresh record.
+  void markSuperseded([bool value = true]) => _superseded = value;
+
+  bool get superseded => _superseded;
 
   @override
   Future<void> delete() {
     _hasDelete = true;
-    return Future.wait([cookieJar.deleteAll(), _box.delete(_midStr)]);
+    return Future.wait([
+      cookieJar.deleteAll(),
+      // A superseded object no longer owns the record under this MID; deleting
+      // it must keep the fresh login stored by the newer object.
+      if (!_superseded) _box.delete(_midStr),
+    ]);
   }
 
   @override
   Future<void>? onChange() {
-    if (_hasDelete) return null;
+    if (_hasDelete || _superseded) return null;
     return _box.put(_midStr, this);
   }
 
@@ -122,6 +136,9 @@ class LoginAccount extends Account {
       .domainCookies['bilibili.com']!['/']!['DedeUserID']!
       .cookie
       .value;
+
+  /// Hive key of this account: the original `DedeUserID` cookie value.
+  String get midStr => _midStr;
 
   late final Box<LoginAccount> _box = Accounts.account;
 

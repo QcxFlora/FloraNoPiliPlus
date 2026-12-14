@@ -16,6 +16,7 @@ import 'package:PiliPlus/pages/rank/view.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class HotPage extends StatefulWidget {
@@ -31,8 +32,40 @@ class _HotPageState extends State<HotPage>
   String? _controllerTag;
   late final HotController controller;
   bool _hasController = false;
-  int _selected = 0;
-  final _visited = <int>{0};
+  static const _tabIds = ['overall', 'weekly', 'precious'];
+  int? _selected;
+  final _seriesKey = GlobalKey<PopularSeriesPageState>();
+  final _preciousKey = GlobalKey<PopularPreciousPageState>();
+  bool _refreshingHot = false;
+
+  /// 顶栏选项再次确认时调用：把当前列表滚回页首，再走它自己的刷新链路。
+  ///
+  /// 三个页签的刷新各由自己的 controller 负责，这里只做转发；切换页签
+  /// 仍走 [TvBrowseBar.onSelected]，不会触发刷新。
+  void _refreshCurrentTab(int index) {
+    switch (index) {
+      case 0:
+        _refreshHot();
+      case 1:
+        _seriesKey.currentState?.refreshFromTvTab();
+      case 2:
+        _preciousKey.currentState?.refreshFromTvTab();
+    }
+  }
+
+  /// 综合热门：和下拉刷新同一条 controller 路径（[HotController.showRefresh]
+  /// → `onRefresh`），在途标记 + `isLoading` 一起挡住遥控器连按。
+  Future<void> _refreshHot() async {
+    if (_refreshingHot || controller.isLoading) return;
+    _refreshingHot = true;
+    try {
+      final scroll = controller.scrollController;
+      if (scroll.hasClients) scroll.jumpTo(0);
+      await controller.showRefresh();
+    } finally {
+      _refreshingHot = false;
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -84,7 +117,7 @@ class _HotPageState extends State<HotPage>
       } else {
         Get.to(
           SimpleScaffold(
-            appBar: AppBar(title: const Text('排行榜')),
+            appBar: FloraAppBar(title: const Text('排行榜')),
             body: const ViewSafeArea(child: RankPage()),
           ),
         );
@@ -95,52 +128,28 @@ class _HotPageState extends State<HotPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    if (TvBrowseScope.maybeOf(context) == null) {
-      return _buildFeed(showEntrances: Pref.showHotRcmd);
-    }
-    return Column(
-      children: [
-        TvBrowseBar(
-          title: '热门',
-          tabs: const ['综合热门', '每周必看', '入站必刷'],
-          selectedIndex: _selected,
-          onSelected: (index) => setState(() {
-            _selected = index;
-            _visited.add(index);
-          }),
-          actions: Pref.showHotRcmd
-              ? IconButton(
-                  tooltip: '排行榜',
-                  onPressed: _openRank,
-                  icon: const Icon(Icons.leaderboard_outlined),
-                )
-              : null,
-        ),
-        Expanded(
-          child: IndexedStack(
-            index: _selected,
-            sizing: StackFit.expand,
-            children: [
-              ExcludeFocus(
-                excluding: _selected != 0,
-                child: _buildFeed(showEntrances: false),
-              ),
-              ExcludeFocus(
-                excluding: _selected != 1,
-                child: _visited.contains(1)
-                    ? const PopularSeriesPage.embedded()
-                    : const SizedBox.shrink(),
-              ),
-              ExcludeFocus(
-                excluding: _selected != 2,
-                child: _visited.contains(2)
-                    ? const PopularPreciousPage.embedded()
-                    : const SizedBox.shrink(),
-              ),
-            ],
-          ),
-        ),
-      ],
+    final scope = TvBrowseScope.maybeOf(context);
+    if (scope == null) return _buildFeed(showEntrances: Pref.showHotRcmd);
+    final selected = _selected ??= scope.initialTabIndex(_tabIds);
+    return TvBrowsePane(
+      header: TvBrowseBar(
+        title: '热门',
+        tabs: const ['综合热门', '每周必看', '入站必刷'],
+        tabIds: _tabIds,
+        selectedIndex: selected,
+        onSelected: (index) {
+          if (index != selected) setState(() => _selected = index);
+        },
+        onReselected: _refreshCurrentTab,
+      ),
+      child: TvBrowseStack(
+        index: selected,
+        children: [
+          _buildFeed(showEntrances: false),
+          PopularSeriesPage.embedded(key: _seriesKey),
+          PopularPreciousPage.embedded(key: _preciousKey),
+        ],
+      ),
     );
   }
 

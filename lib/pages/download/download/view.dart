@@ -20,6 +20,7 @@ import 'package:PiliPlus/utils/storage.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart'
     hide SliverGridDelegateWithMaxCrossAxisExtent;
 
@@ -174,7 +175,7 @@ class _DownloadPageState extends State<DownloadPage>
           appBar: MultiSelectAppBarWidget(
             ctr: _controller,
             actions: [updateBtn()],
-            child: AppBar(
+            child: FloraAppBar(
               title: const Text('离线缓存'),
               actions: [
                 IconButton(

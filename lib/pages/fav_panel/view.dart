@@ -6,6 +6,7 @@ import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FavPanel extends StatefulWidget {
@@ -137,7 +138,7 @@ class _FavPanelState extends State<FavPanel> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        AppBar(
+        FloraAppBar(
           backgroundColor: Colors.transparent,
           leading: IconButton(
             tooltip: '关闭',

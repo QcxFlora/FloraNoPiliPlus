@@ -28,6 +28,7 @@ import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart' hide TextField;
 import 'package:mime/mime.dart';
 
@@ -60,7 +61,7 @@ class _WhisperDetailPageState
       1,
     );
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: FloraAppBar(
         title: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 手机上的电视测试宿主。
@@ -10,29 +11,11 @@ import 'package:material_ui/material_ui.dart';
 ///    所以测的是真实焦点逻辑，不是另一套模拟实现。
 ///
 /// 打开方式：`flutter build apk --dart-define=flora.remoteTest=true`
-class TvRemoteTestHost extends StatefulWidget {
-  const TvRemoteTestHost({super.key, required this.child});
+class TvRemoteTestHost extends StatelessWidget {
+  const TvRemoteTestHost({super.key, required this.child, required this.onBack});
 
   final Widget child;
-
-  @override
-  State<TvRemoteTestHost> createState() => _TvRemoteTestHostState();
-}
-
-class _TvRemoteTestHostState extends State<TvRemoteTestHost> {
-  @override
-  void initState() {
-    super.initState();
-    // 电视上电时遥控器第一次按键会自动把焦点交给第一个可聚焦控件，
-    // 手机上没有硬件按键，这里主动补一次，否则方向键会「按了没反应」
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await Future<void>.delayed(const Duration(milliseconds: 600));
-      if (!mounted) return;
-      if (FocusManager.instance.primaryFocus?.hasFocus != true) {
-        FocusScope.of(context).nextFocus();
-      }
-    });
-  }
+  final VoidCallback onBack;
 
   BuildContext? get _focusContext {
     BuildContext? context = FocusManager.instance.primaryFocus?.context;
@@ -52,19 +35,23 @@ class _TvRemoteTestHostState extends State<TvRemoteTestHost> {
   void _activate() {
     final context = _focusContext;
     if (context == null) return;
-    final handled = Actions.maybeInvoke(context, const ActivateIntent());
-    if (handled == null) {
+    final action = Actions.maybeFind<ActivateIntent>(context);
+    if (action != null && action.isEnabled(const ActivateIntent())) {
+      Actions.invoke(context, const ActivateIntent());
+    } else {
       // 部分控件（如 Card + GestureDetector）没有 ActivateIntent，
       // 再试一次按钮语义上的「选中」
       Actions.maybeInvoke(context, const ButtonActivateIntent());
     }
   }
 
-  void _back() {
-    final navigator = Navigator.maybeOf(context);
-    if (navigator != null && navigator.canPop()) {
-      navigator.maybePop();
+  void _activateLong() {
+    final context = _focusContext;
+    if (context != null &&
+        Actions.maybeInvoke(context, const TvLongActivateIntent()) == true) {
+      return;
     }
+    _activate();
   }
 
   @override
@@ -72,17 +59,20 @@ class _TvRemoteTestHostState extends State<TvRemoteTestHost> {
     return Stack(
       children: [
         // 触控全屏蔽：所有指针事件到不了下层 UI
-        AbsorbPointer(absorbing: true, child: widget.child),
+        AbsorbPointer(child: child),
         Positioned(
           right: 16,
           bottom: 16,
-          child: _RemotePad(
-            onUp: () => _move(TraversalDirection.up),
-            onDown: () => _move(TraversalDirection.down),
-            onLeft: () => _move(TraversalDirection.left),
-            onRight: () => _move(TraversalDirection.right),
-            onOk: _activate,
-            onBack: _back,
+          child: ExcludeFocus(
+            child: _RemotePad(
+              onUp: () => _move(TraversalDirection.up),
+              onDown: () => _move(TraversalDirection.down),
+              onLeft: () => _move(TraversalDirection.left),
+              onRight: () => _move(TraversalDirection.right),
+              onOk: _activate,
+              onLongOk: _activateLong,
+              onBack: onBack,
+            ),
           ),
         ),
       ],
@@ -97,6 +87,7 @@ class _RemotePad extends StatefulWidget {
     required this.onLeft,
     required this.onRight,
     required this.onOk,
+    required this.onLongOk,
     required this.onBack,
   });
 
@@ -105,6 +96,7 @@ class _RemotePad extends StatefulWidget {
   final VoidCallback onLeft;
   final VoidCallback onRight;
   final VoidCallback onOk;
+  final VoidCallback onLongOk;
   final VoidCallback onBack;
 
   @override
@@ -171,6 +163,7 @@ class _RemotePadState extends State<_RemotePad> {
                   icon: Icons.circle_outlined,
                   label: 'OK',
                   onTap: widget.onOk,
+                  onLongPress: widget.onLongOk,
                   size: 62,
                   colorScheme: colorScheme,
                 ),
@@ -214,6 +207,7 @@ class _RemotePadState extends State<_RemotePad> {
     required double size,
     required ColorScheme colorScheme,
     String? label,
+    VoidCallback? onLongPress,
   }) {
     return Material(
       color: Colors.white.withValues(alpha: 0.10),
@@ -221,6 +215,7 @@ class _RemotePadState extends State<_RemotePad> {
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: SizedBox(
           width: size,
           height: size,

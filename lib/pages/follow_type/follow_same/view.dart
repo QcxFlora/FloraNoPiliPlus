@@ -4,6 +4,7 @@ import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FollowSamePage extends StatefulWidget {
@@ -32,7 +33,7 @@ class _FollowSamePageState extends FollowTypePageState<FollowSamePage> {
   );
 
   @override
-  PreferredSizeWidget get appBar => AppBar(
+  PreferredSizeWidget get appBar => FloraAppBar(
     title: Obx(
       () {
         final name = controller.name.value;

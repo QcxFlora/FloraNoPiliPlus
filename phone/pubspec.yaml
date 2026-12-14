@@ -12,6 +12,8 @@ dependencies:
     sdk: flutter
   fluent_ui: ^4.18.0
   dio: ^5.9.1
+  # Android 上使用内置 ML Kit，在没有 Google Play 服务时也可扫码。
+  mobile_scanner: 7.5.1
 
 dev_dependencies:
   flutter_test:
@@ -20,3 +22,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/baire-cover.jpg

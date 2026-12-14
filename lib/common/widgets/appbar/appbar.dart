@@ -1,5 +1,6 @@
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MultiSelectAppBarWidget extends StatelessWidget
@@ -22,7 +23,7 @@ class MultiSelectAppBarWidget extends StatelessWidget
     if (visible ?? ctr.enableMultiSelect.value) {
       final style = TextButton.styleFrom(visualDensity: VisualDensity.compact);
       final colorScheme = ColorScheme.of(context);
-      return AppBar(
+      return FloraAppBar(
         bottom: child.bottom,
         leading: IconButton(
           tooltip: '取消',

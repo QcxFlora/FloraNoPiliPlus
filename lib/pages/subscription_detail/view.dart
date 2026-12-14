@@ -12,6 +12,7 @@ import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class SubDetailPage extends StatefulWidget {
@@ -112,7 +113,7 @@ class _SubDetailPageState extends State<SubDetailPage>
     if (info != null) return _buildAppBar(theme, padding, info);
     return Obx(() {
       return switch (controller.loadingState.value) {
-        Loading() || Error() => const SliverAppBar(),
+        Loading() || Error() => const FloraSliverAppBar(),
         Success() => _buildAppBar(
           theme,
           padding,
@@ -139,7 +140,7 @@ class _SubDetailPageState extends State<SubDetailPage>
         child: cover,
       );
     }
-    return SliverAppBar.medium(
+    return FloraSliverAppBar.medium(
       expandedHeight: kToolbarHeight + 132,
       pinned: true,
       title: Column(

@@ -5,6 +5,7 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/fav/fav_article/item.dart';
 import 'package:PiliPlus/pages/fav/article/controller.dart';
 import 'package:PiliPlus/pages/fav/article/widget/item.dart';
+import 'package:PiliPlus/pages/fav/controller_scope.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,9 +19,9 @@ class FavArticlePage extends StatefulWidget {
 
 class _FavArticlePageState extends State<FavArticlePage>
     with AutomaticKeepAliveClientMixin, GridMixin {
-  final FavArticleController _favArticleController = Get.put(
-    FavArticleController(),
-  );
+  late final FavArticleController _favArticleController = FavControllerScope.of(
+    context,
+  ).put(FavArticleController.new);
 
   @override
   bool get wantKeepAlive => true;

@@ -34,8 +34,7 @@ jobs:
                   flutter create --platforms=android --org com.qcxflora \
                     --project-name flora_phone /tmp/phone_scaffold
                   cp -r /tmp/phone_scaffold/android phone/
-                  sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/' \
-                    phone/android/app/build.gradle.kts
+                  # 保留 Flutter 模板 minSdk（相机插件要求 Android API 23 或更新）。
                   sed -i 's/android:label="flora_phone"/android:label="Flora 配对"/' \
                     phone/android/app/src/main/AndroidManifest.xml
                   # 图标：粉色 の（Android 26+ 走自适应图标）
@@ -57,6 +56,9 @@ jobs:
                       echo "::error::明文 HTTP 放行注入失败"; exit 1; }
                   grep -n 'INTERNET\|usesCleartextTraffic' "$MANIFEST"
 
+            - name: 接入手机配对前台服务与播放器
+              run: python3 tools/apply_phone_android_overlay.py
+
             # 手机端也要用固定签名，否则每次构建签名都不一样，装了新版盖不上旧版
             - name: 固定签名
               run: python3 tools/patch_phone_signing.py
@@ -65,11 +67,15 @@ jobs:
               working-directory: phone
               run: |
                   flutter pub get
-                  flutter build apk --release \
+                  flutter test --no-pub
+                  flutter build apk --release --no-pub \
                     --target-platform android-arm,android-arm64
                   mv build/app/outputs/flutter-apk/app-release.apk \
                      ../FloraNoPiliPlus_Phone_universal.apk
                   ls -lh ../FloraNoPiliPlus_Phone_universal.apk
+
+            - name: 验证发布 APK 的权限
+              run: bash tools/check_phone_android.sh FloraNoPiliPlus_Phone_universal.apk
 
             - name: 上传
               uses: actions/upload-artifact@v7

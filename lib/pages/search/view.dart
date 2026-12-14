@@ -11,12 +11,14 @@ import 'package:PiliPlus/models_new/search/search_rcmd/data.dart';
 import 'package:PiliPlus/pages/search/controller.dart';
 import 'package:PiliPlus/pages/search/widgets/hot_keyword.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
+import 'package:PiliPlus/pages/search/widgets/tv_search_keyboard.dart';
 import 'package:PiliPlus/utils/em.dart' show Em;
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 class SearchPage extends StatefulWidget {
@@ -32,6 +34,7 @@ class _SearchPageState extends State<SearchPage> {
   late ThemeData theme;
   late bool isPortrait;
   late EdgeInsets padding;
+  int _tvKeyboardClearToken = 0;
 
   @override
   void initState() {
@@ -49,6 +52,8 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    final useBuiltinKeyboard =
+        PlatformUtils.isTv && _searchController.builtinTvKeyboard;
     final trending = _searchController.enableTrending
         ? _buildHotSearch()
         : null;
@@ -63,6 +68,8 @@ class _SearchPageState extends State<SearchPage> {
         child: ViewInsetsSafeArea(
           child: CustomScrollView(
             slivers: [
+              if (useBuiltinKeyboard)
+                SliverToBoxAdapter(child: _buildTvKeyboard()),
               if (_searchController.searchSuggestion) _buildSearchSuggest(),
               if (isPortrait) ...[
                 ?trending,
@@ -85,7 +92,7 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  PreferredSizeWidget get _buildAppBar => AppBar(
+  PreferredSizeWidget get _buildAppBar => FloraAppBar(
     shape: Border(
       bottom: BorderSide(
         color: theme.dividerColor.withValues(alpha: 0.08),
@@ -107,7 +114,7 @@ class _SearchPageState extends State<SearchPage> {
       IconButton(
         tooltip: '清空',
         icon: const Icon(Icons.clear, size: 22),
-        onPressed: _searchController.onClear,
+        onPressed: PlatformUtils.isTv ? _onTvClear : _searchController.onClear,
       ),
       IconButton(
         tooltip: '搜索',
@@ -116,25 +123,102 @@ class _SearchPageState extends State<SearchPage> {
       ),
       const SizedBox(width: 10),
     ],
-    title: TextField(
-      // 电视端不自动聚焦输入框：遥控器没有软键盘，一进来就卡在输入框里出不去。
-      // 不自动聚焦时焦点会落到下面的历史/热搜一栏，可以直接用方向键选词搜索；
-      // 插了 USB 键盘的用户仍然可以手动切到输入框打字。
-      autofocus: !PlatformUtils.isTv,
+    title: PlatformUtils.isTv
+        ? _searchController.builtinTvKeyboard
+              ? _buildTvQueryDisplay()
+              : _buildEditableQueryField()
+        : _buildEditableQueryField(),
+  );
+
+  Widget _buildEditableQueryField() {
+    return TextField(
+      autofocus: true,
       focusNode: _searchController.searchFocusNode,
       controller: _searchController.controller,
       textInputAction: TextInputAction.search,
       onChanged: _searchController.onChange,
       decoration: InputDecoration(
         visualDensity: .standard,
-        hintText: PlatformUtils.isTv
-            ? '方向键选历史/热搜，或用手机配对端搜索'
-            : (_searchController.hintText ?? '搜索'),
+        hintText: _searchController.hintText ?? '搜索',
         border: InputBorder.none,
       ),
       onSubmitted: (value) => _searchController.submit(),
-    ),
-  );
+    );
+  }
+
+  /// TV 端只展示当前查询词，不渲染可唤起宿主软键盘的 TextField。
+  /// 关闭「内置搜索键盘」后改走 [_buildEditableQueryField] 的系统输入法。
+  Widget _buildTvQueryDisplay() {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _searchController.controller,
+      builder: (context, value, child) {
+        final text = value.text;
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            text.isEmpty ? '用下方键盘输入拼音 / 英文 / 符号' : text,
+            key: const ValueKey('tv-search-query-display'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: text.isEmpty ? .w400 : .w600,
+              color: text.isEmpty
+                  ? theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.85)
+                  : theme.colorScheme.onSurface,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// TV 工具栏「清空」只清空查询，不走 [SSearchController.onClear]：
+  /// 后者在空查询时会 `Get.back()`，那是遥控 Back 的语义，不是清空。
+  void _onTvClear() {
+    if (PlatformUtils.isTv && _searchController.builtinTvKeyboard) {
+      setState(() => _tvKeyboardClearToken++);
+    }
+    _searchController.controller.clear();
+    _searchController.onChange('');
+    _searchController.showUidBtn.value = false;
+    if (!_searchController.builtinTvKeyboard) {
+      _searchController.searchFocusNode.requestFocus();
+    }
+  }
+
+  /// TV 搜索键盘：拼音 composition 与候选、英文 QWERTY、数字符号盘都在页面内。
+  Widget _buildTvKeyboard() {
+    Widget buildKeyboard(List<String> remoteCandidates) {
+      return TvSearchKeyboard(
+        controller: _searchController.controller,
+        onChanged: _searchController.onChange,
+        onSubmitted: _searchController.submit,
+        remoteCandidates: remoteCandidates,
+        remoteCandidatesQuery: _searchController.suggestQuery,
+        clearToken: _tvKeyboardClearToken,
+      );
+    }
+
+    final Widget keyboard = _searchController.searchSuggestion
+        ? Obx(() {
+            final remote = _searchController.searchSuggestList
+                .map((item) => item.term)
+                .whereType<String>()
+                .toList(growable: false);
+            return buildKeyboard(remote);
+          })
+        : buildKeyboard(const <String>[]);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 8),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: SizedBox(width: double.infinity, child: keyboard),
+        ),
+      ),
+    );
+  }
 
   Widget _buildSearchSuggest() {
     return Obx(() {

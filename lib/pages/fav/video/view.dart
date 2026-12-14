@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/fav/fav_folder/list.dart';
+import 'package:PiliPlus/pages/fav/controller_scope.dart';
 import 'package:PiliPlus/pages/fav/video/controller.dart';
 import 'package:PiliPlus/pages/fav/video/widgets/item.dart';
 import 'package:PiliPlus/utils/grid.dart';
@@ -18,7 +19,8 @@ class FavVideoPage extends StatefulWidget {
 
 class _FavVideoPageState extends State<FavVideoPage>
     with AutomaticKeepAliveClientMixin, GridMixin {
-  final FavController _favController = Get.find<FavController>();
+  late final FavController _favController = FavControllerScope.of(context)
+      .put(FavController.new);
 
   @override
   bool get wantKeepAlive => true;
@@ -37,9 +39,7 @@ class _FavVideoPageState extends State<FavVideoPage>
               top: 7,
               bottom: 100 + MediaQuery.viewPaddingOf(context).bottom,
             ),
-            sliver: Obx(
-              () => _buildBody(_favController.loadingState.value),
-            ),
+            sliver: Obx(() => _buildBody(_favController.loadingState.value)),
           ),
         ],
       ),
@@ -71,11 +71,12 @@ class _FavVideoPageState extends State<FavVideoPage>
                           'mediaId': item.id.toString(),
                         },
                       );
-                      if (res == true) {
-                        _favController.loadingState
-                          ..value.data!.removeAt(index)
-                          ..refresh();
-                      }
+                      if (!mounted || res != true) return;
+                      final state = _favController.loadingState;
+                      state.value.dataOrNull?.removeWhere(
+                        (folder) => folder.id == item.id,
+                      );
+                      state.refresh();
                     },
                   );
                 },

@@ -33,6 +33,7 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:PiliPlus/common/widgets/appbar/flora_app_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class PiliScheme {
@@ -389,7 +390,7 @@ abstract final class PiliScheme {
           case 'livearea':
             Get.to(
               SimpleScaffold(
-                appBar: AppBar(title: const Text('直播')),
+                appBar: FloraAppBar(title: const Text('直播')),
                 body: const ViewSafeArea(child: LivePage()),
               ),
             );
@@ -397,7 +398,7 @@ abstract final class PiliScheme {
           case 'rank':
             Get.to(
               SimpleScaffold(
-                appBar: AppBar(title: const Text('排行榜')),
+                appBar: FloraAppBar(title: const Text('排行榜')),
                 body: const ViewSafeArea(child: RankPage()),
               ),
             );

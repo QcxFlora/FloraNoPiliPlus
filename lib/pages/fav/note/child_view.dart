@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/fav/fav_note/list.dart';
+import 'package:PiliPlus/pages/fav/controller_scope.dart';
 import 'package:PiliPlus/pages/fav/note/controller.dart';
 import 'package:PiliPlus/pages/fav/note/widget/item.dart';
 import 'package:PiliPlus/pages/fav/pgc/pgc_layout.dart';
@@ -22,16 +23,11 @@ class FavNoteChildPage extends StatefulWidget {
 
 class _FavNoteChildPageState extends State<FavNoteChildPage>
     with AutomaticKeepAliveClientMixin, GridMixin {
-  late final FavNoteController _favNoteController;
-
-  @override
-  void initState() {
-    super.initState();
-    _favNoteController = Get.put(
-      FavNoteController(widget.isPublish),
-      tag: widget.isPublish.toString(),
-    );
-  }
+  late final FavNoteController _favNoteController =
+      FavControllerScope.of(context).put(
+        () => FavNoteController(widget.isPublish),
+        list: widget.isPublish.toString(),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -100,11 +96,7 @@ class _FavNoteChildPageState extends State<FavNoteChildPage>
                     disableSelect: false,
                   ),
                   child: const Padding(
-                    padding: EdgeInsets.only(
-                      top: 14,
-                      bottom: 14,
-                      right: 12,
-                    ),
+                    padding: EdgeInsets.only(top: 14, bottom: 14, right: 12),
                     child: Text('全选'),
                   ),
                 ),
