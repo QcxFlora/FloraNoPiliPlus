@@ -16,6 +16,7 @@ class _Shell extends StatefulWidget {
     this.initialTabId = 'week',
     this.hideTabIds = false,
     this.overview = false,
+    this.collapseMenus = false,
   });
 
   final bool remote;
@@ -31,16 +32,18 @@ class _Shell extends StatefulWidget {
 
   /// Models a pane with no tabs at all (the generic title-only overview).
   final bool overview;
+  final bool collapseMenus;
 
   @override
   State<_Shell> createState() => _ShellState();
 }
 
 class _ShellState extends State<_Shell> {
-  final flow = TvBrowseFlow();
+  late final flow = TvBrowseFlow(collapseMenus: widget.collapseMenus);
   final nav = GlobalKey<NavigatorState>();
   String section = 'hot';
   late final Map<String, String?> tabs;
+  final previewedTabs = <String, int>{};
   int shortPresses = 0;
   int longPresses = 0;
   int selects = 0;
@@ -60,6 +63,8 @@ class _ShellState extends State<_Shell> {
     super.dispose();
   }
 
+  void preview(Object value) => setState(() => section = value as String);
+
   void select(Object value) {
     setState(() => section = value as String);
     flow.moveTo(.header);
@@ -77,8 +82,10 @@ class _ShellState extends State<_Shell> {
     onTabSelected: (tab) => setState(() => tabs[id] = tab),
     child: Builder(
       builder: (context) {
-        final selected = TvBrowseScope.maybeOf(context)!
-            .initialTabIndex(const ['feed', 'week']);
+        final selected =
+            previewedTabs[id] ??
+            TvBrowseScope.maybeOf(context)!
+                .initialTabIndex(const ['feed', 'week']);
         return TvBrowsePane(
           header: TvBrowseBar(
             tabs: widget.overview
@@ -86,7 +93,10 @@ class _ShellState extends State<_Shell> {
                 : [id == 'hot' ? 'Trending' : 'For you', 'Weekly'],
             tabIds: widget.hideTabIds ? null : const ['feed', 'week'],
             selectedIndex: selected,
-            onSelected: (_) => setState(() => selects++),
+            onSelected: (index) => setState(() {
+              selects++;
+              if (widget.collapseMenus) previewedTabs[id] = index;
+            }),
             onReselected: (_) => setState(() => reselects++),
           ),
           child: !hasContent
@@ -153,6 +163,7 @@ class _ShellState extends State<_Shell> {
               account: const Icon(Icons.person),
               accountSelected: false,
               onAccount: () {},
+              onPreview: widget.collapseMenus ? preview : null,
               onSelected: select,
             ),
             Expanded(
@@ -333,6 +344,40 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('preview switches content and OK collapses the current menu', (
+    tester,
+  ) async {
+    final state = await _pump(tester, const _Shell(collapseMenus: true));
+    final railChoice = find.byKey(const ValueKey<Object>('rcmd'));
+    final tabChoice = find.byKey(const ValueKey((1, 'Weekly')));
+
+    await _key(tester, LogicalKeyboardKey.arrowUp);
+    expect(state.flow.level, TvBrowseLevel.rail);
+    expect(_focusedIn(tester, railChoice), isTrue);
+    expect(find.text('rcmd/0'), findsOneWidget);
+
+    await _key(tester, LogicalKeyboardKey.enter);
+    expect(state.flow.level, TvBrowseLevel.header);
+    expect(railChoice, findsNothing);
+    await _key(tester, LogicalKeyboardKey.arrowRight);
+    expect(_focusedIn(tester, tabChoice), isTrue);
+    expect(find.text('rcmd/1'), findsOneWidget);
+    expect(state.tabs['rcmd'], isNull);
+
+    await _key(tester, LogicalKeyboardKey.select);
+    expect(state.flow.level, TvBrowseLevel.content);
+    expect(tabChoice, findsNothing);
+    expect(state.tabs['rcmd'], 'week');
+    expect(_focusedIn(tester, find.byKey(_secondTab)), isTrue);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(_focusedIn(tester, tabChoice), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(_focusedIn(tester, railChoice), isTrue);
+  });
 
   testWidgets(
     'content focus waits for data and returns without trapping Back',

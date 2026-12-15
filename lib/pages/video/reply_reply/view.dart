@@ -20,6 +20,7 @@ import 'package:PiliPlus/pages/video/reply_reply/controller.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/extension/widget_ext.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:fixnum/fixnum.dart' show Int64;
@@ -226,7 +227,9 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
             replyItem: firstFloor,
             replyLevel: 2,
             needDivider: false,
-            onReply: (replyItem) => controller.onReply(replyItem, index: -1),
+            onReply: PlatformUtils.isTv
+                ? null
+                : (replyItem) => controller.onReply(replyItem, index: -1),
             upMid: widget.upMid ?? controller.upMid,
             onCheckReply: controller.onCheckReply,
           ),
@@ -363,7 +366,9 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                 needDivider: false,
                 depth: node.depth,
                 reason: node.reason,
-                onReply: (reply) => controller.onReplyByTreeNode(index, reply),
+                onReply: PlatformUtils.isTv
+                    ? null
+                    : (reply) => controller.onReplyByTreeNode(index, reply),
                 onDelete: (reply, _) =>
                     controller.onRemoveByTreeNode(index, reply),
                 collapsed: node.collapsed,
@@ -409,7 +414,9 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
     return ReplyItemGrpc(
       replyItem: replyItem,
       replyLevel: isDialogue ? 3 : 2,
-      onReply: (replyItem) => controller.onReply(replyItem, index: index),
+      onReply: PlatformUtils.isTv
+          ? null
+          : (replyItem) => controller.onReply(replyItem, index: index),
       onDelete: (item, subIndex) => controller.onRemove(index, item, subIndex),
       upMid: controller.upMid,
       dialogueCallback: isDialogue

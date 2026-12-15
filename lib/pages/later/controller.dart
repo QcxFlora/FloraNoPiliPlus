@@ -81,14 +81,15 @@ mixin BaseLaterController
 
 class LaterController extends MultiSelectController<LaterData, LaterItemModel>
     with BaseLaterController {
-  LaterController(this.laterViewType);
+  LaterController(this.laterViewType, {LaterBaseController? baseController})
+    : baseCtr = baseController ?? Get.put(LaterBaseController());
   final LaterViewType laterViewType;
 
   late final mid = Accounts.main.mid;
 
   final RxBool asc = false.obs;
 
-  final LaterBaseController baseCtr = Get.put(LaterBaseController());
+  final LaterBaseController baseCtr;
 
   @override
   RxBool get enableMultiSelect => baseCtr.enableMultiSelect;

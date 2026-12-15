@@ -86,6 +86,7 @@ class VideoReplyController extends ReplyController<MainListReply>
         final previousFocus = FocusManager.instance.primaryFocus;
         PageUtils.showVideoBottomSheet(
           context,
+          waitForTransition: true,
           child: TvPanelFocusShell(
             onClose: () => Navigator.of(context).maybePop(),
             child: panel(enableSlide: false),

@@ -28,6 +28,28 @@ class VideoCardHMemberVideo extends StatelessWidget {
   final dynamic bvid;
   final String? fromViewAid;
 
+  void open({bool autoPlay = false}) {
+    final isPgc = videoItem.isPgc == true;
+    final isPugv = videoItem.isPugv == true;
+    final uri = videoItem.uri;
+    if ((isPgc || isPugv) &&
+        uri != null &&
+        uri.isNotEmpty &&
+        PageUtils.viewPgcFromUri(uri, isPgc: isPgc, autoFullScreen: autoPlay)) {
+      return;
+    }
+    final cid = videoItem.cid;
+    if (videoItem.bvid == null || cid == null) return;
+    PageUtils.toVideoPage(
+      bvid: videoItem.bvid,
+      cid: cid,
+      cover: videoItem.cover,
+      title: videoItem.title,
+      isVertical: uri?.isVerticalFromUri ?? false,
+      extraArguments: autoPlay ? const {'autoFullScreen': true} : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -44,34 +66,7 @@ class VideoCardHMemberVideo extends StatelessWidget {
           InkWell(
             onLongPress: onLongPress,
             onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-            onTap:
-                onTap ??
-                () {
-                  final isPgc = videoItem.isPgc == true;
-                  final isPugv = videoItem.isPugv == true;
-                  if ((isPgc || isPugv) && videoItem.uri?.isNotEmpty == true) {
-                    if (PageUtils.viewPgcFromUri(
-                      videoItem.uri!,
-                      isPgc: isPgc,
-                    )) {
-                      return;
-                    }
-                  }
-                  if (videoItem.bvid == null || videoItem.cid == null) {
-                    return;
-                  }
-                  bool isVertical = false;
-                  if (videoItem.uri case final uri?) {
-                    isVertical = uri.isVerticalFromUri;
-                  }
-                  PageUtils.toVideoPage(
-                    bvid: videoItem.bvid,
-                    cid: videoItem.cid!,
-                    cover: videoItem.cover,
-                    title: videoItem.title,
-                    isVertical: isVertical,
-                  );
-                },
+            onTap: onTap ?? open,
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: Style.safeSpace,

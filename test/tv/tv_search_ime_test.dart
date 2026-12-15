@@ -54,7 +54,7 @@ class _HomeProbe extends StatelessWidget {
 /// TV 搜索页拼音键盘的本地测试（不联网）。
 ///
 /// 覆盖：
-/// 1. 声母/韵母键位齐全，声母含「无声母」，补齐 w 声母与 uo/uai/iao/iong/er/ueng 及 üe/ün/üan；
+/// 1. 声母/韵母键位齐全，声母含「无声母」，w 声母可拼 weng，不含 ueng 键/提示/内部映射，补齐 ü 编码；
 /// 2. 声韵组合按合法音节表校验，不是笛卡尔积；零声母沿用原 `spell(null, finalCode)`；
 /// 3. 两步拼音：初始只展示声母，选声母后替换为韵母网格，选完韵母返回声母步；
 /// 4. 「无声母」不往查询写占位，选韵母后按原零声母表拼成规范音节；
@@ -62,13 +62,18 @@ class _HomeProbe extends StatelessWidget {
 /// 6. 10 列网格的按键矩形等大、按列对齐，320 逻辑宽也不溢出；
 /// 7. 单个「键盘切换」按键循环 拼音 -> 英文 QWERTY -> 数字/符号 -> 拼音，保留输入；
 /// 8. 输入写入原 TextEditingController 并回调 onChange/onSubmitted；
-/// 9. 本地候选、在线建议候选、拼音原文降级、清空和焦点恢复；
+/// 9. 真实离线词典资产加载、词频排序、候选分页展开、在线建议候选、拼音原文降级、清空和焦点恢复；
 /// 10. 遥控器方向键/OK/Enter/虚拟遥控 ActivateIntent 的焦点与激活语义；
 /// 11. 设置 → 常用 → 内置搜索键盘：持久化开关；关闭后 TV SearchPage
 ///     恢复真正可编辑 TextField（系统输入法），清空与 Back 分工不变。
 void main() {
   const keyHeight = FloraTokens.buttonHeight;
   const keySpacing = FloraTokens.sp1;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await TvPinyinIme.loadDictionary();
+  });
 
   Future<TextEditingController> pumpKeyboard(
     WidgetTester tester, {
@@ -162,7 +167,7 @@ void main() {
   }
 
   group('pinyin key set and legal syllable table', () {
-    test('声母含无声母，韵母键位齐全，补齐 w 声母、ueng 等韵母与 ü 编码', () {
+    test('声母含无声母，韵母键位齐全，补齐 w 声母与 ü 编码，不提供 ueng', () {
       final initials = TvPinyinIme.initialKeys.map((e) => e.code).toSet();
       expect(
         initials,
@@ -189,16 +194,31 @@ void main() {
         'ian', 'iang', 'ue', 'ua', 'uan', 'uang', 'ai', 'ei', 'ui',
         'an', 'en', 'in', 'un', 'ang', 'eng', 'ing', 'ong',
         // 补齐项
-        'uo', 'uai', 'iao', 'iong', 'er', 'vn', 'van', 'ueng',
+        'uo', 'uai', 'iao', 'iong', 'er', 'vn', 'van',
       ]) {
         expect(finals, contains(required), reason: '缺少韵母 $required');
       }
-      // 原有 35 个可输入韵母 + ueng = 36；ê/-i 只是语音学概念，不设无意义输入键。
-      expect(TvPinyinIme.finalKeys, hasLength(36));
+      // 35 个可输入韵母；ê/-i 只是语音学概念，不设无意义输入键。
+      expect(TvPinyinIme.finalKeys, hasLength(35));
       expect(finals, isNot(contains('ê')));
       expect(finals, isNot(contains('-i')));
+      expect(finals, isNot(contains('ueng')));
       final labels = TvPinyinIme.finalKeys.map((e) => e.label).toSet();
-      expect(labels, containsAll(<String>['ü', 'üe', 'ün', 'üan', 'ueng']));
+      expect(labels, containsAll(<String>['ü', 'üe', 'ün', 'üan']));
+      expect(labels, isNot(contains('ueng')));
+    });
+
+    test('键盘源码不再包含 ueng 键、提示或内部映射', () {
+      for (final path in <String>[
+        'lib/pages/search/widgets/tv_pinyin_ime.dart',
+        'lib/pages/search/widgets/tv_search_keyboard.dart',
+      ]) {
+        expect(
+          File(path).readAsStringSync().contains('ueng'),
+          isFalse,
+          reason: '$path 不应再出现 ueng',
+        );
+      }
     });
 
     test('只接受合法声韵组合（拒绝笛卡尔积），ü 用 v 码规范化', () {
@@ -223,8 +243,11 @@ void main() {
       expect(TvPinyinIme.spell(null, 'uo'), 'wo');
       expect(TvPinyinIme.spell(null, 'ui'), 'wei');
       expect(TvPinyinIme.spell(null, 'a'), 'a');
-      expect(TvPinyinIme.spell(null, 'ueng'), 'weng');
-      expect(TvPinyinIme.spell('', 'ueng'), 'weng');
+      // ueng 键与内部映射都已移除：零声母或任何声母拼 ueng 都返回 null。
+      expect(TvPinyinIme.spell(null, 'ueng'), isNull);
+      expect(TvPinyinIme.spell('', 'ueng'), isNull);
+      expect(TvPinyinIme.spell('w', 'ueng'), isNull);
+      expect(TvPinyinIme.isValidCombination('w', 'ueng'), isFalse);
       expect(TvPinyinIme.spell('w', 'a'), 'wa');
       expect(TvPinyinIme.spell('w', 'o'), 'wo');
       expect(TvPinyinIme.spell('w', 'ai'), 'wai');
@@ -252,7 +275,7 @@ void main() {
       expect(TvPinyinIme.spell('w', 'in'), isNull);
       expect(TvPinyinIme.spell('w', 'ong'), isNull);
       expect(TvPinyinIme.spell('w', 'ou'), isNull);
-      // 普通声母（含 w 本身）都不能拼 ueng；ueng 只走零声母 -> weng。
+      // 所有声母（含 w 本身）都不能拼 ueng；w+eng 才是 weng。
       for (final initial in TvPinyinIme.initialKeys.where(
         (key) => key.code.isNotEmpty,
       )) {
@@ -288,11 +311,42 @@ void main() {
       );
     });
 
-    test('本地词表是明确的小型候选源，不是完整词典', () {
-      expect(TvPinyinIme.localEntryCount, greaterThan(0));
+    test('真实离线词典资产加载：单字/多字候选、词频排序、拼音规范化', () async {
+      final dictionary = await TvPinyinIme.loadDictionary();
+      expect(identical(dictionary, TvPinyinIme.loadedDictionary), isTrue);
+      expect(TvPinyinIme.localEntryCount, greaterThan(50000));
+      expect(dictionary.charEntryCount, greaterThan(10000));
+      expect(dictionary.phraseEntryCount, greaterThan(40000));
+      expect(dictionary.candidates('zhongguo').first, '中国');
+      expect(dictionary.candidates('zhong').first, '中');
+      expect(dictionary.candidates('lve'), contains('略'));
+      expect(dictionary.candidates('weng'), contains('翁'));
+      expect(dictionary.candidates('nv'), contains('女'));
+      expect(dictionary.candidates('bengdiandian'), isEmpty);
       expect(TvPinyinIme.candidates('zhongguo'), contains('中国'));
-      expect(TvPinyinIme.candidates('lve'), contains('略'));
-      expect(TvPinyinIme.candidates('bengdiandian'), isEmpty);
+      expect(TvPinyinIme.hasLocalEntry('zhongguo'), isTrue);
+    });
+
+    test('同一拼音候选按词频排序并可分页，分页之间不重复', () async {
+      final dictionary = await TvPinyinIme.loadDictionary();
+      final total = dictionary.candidateCount('zhong');
+      expect(total, greaterThan(16));
+      final first = dictionary.page('zhong', limit: 8, offset: 0);
+      final second = dictionary.page('zhong', limit: 8, offset: 8);
+      expect(first.items, hasLength(8));
+      expect(first.items.first, '中');
+      expect(first.total, total);
+      expect(first.hasMore, isTrue);
+      expect(second.items, hasLength(8));
+      expect(second.items.first, isNot('中'));
+      expect(
+        first.items.toSet().intersection(second.items.toSet()),
+        isEmpty,
+      );
+      final all = dictionary.candidates('zhong', limit: 1000);
+      expect(all, hasLength(total));
+      expect(all.toSet(), hasLength(total));
+      expect(dictionary.page('zhong', limit: 8, offset: total).items, isEmpty);
     });
   });
 
@@ -365,10 +419,10 @@ void main() {
         'tv-ime-key-pinyin-initial-zero',
       );
 
-      // 选中声母 b 后：声母网格消失，替换为 36 韵母 + 4 操作键 = 40 键，5 行。
+      // 选中声母 b 后：声母网格消失，替换为 35 韵母 + 4 操作键 = 39 键，4 + 1 = 5 行。
       await tapKey(tester, 'pinyin-initial-b');
       expect(keyFinder('pinyin-initial-b'), findsNothing);
-      expect(allKeyRects(), findsNWidgets(40));
+      expect(allKeyRects(), findsNWidgets(39));
       expectAligned(keySize, 5);
       expect(keyFinder('pinyin-final-uo'), findsOneWidget);
       expect(keyFinder('pinyin-final-uai'), findsOneWidget);
@@ -377,20 +431,12 @@ void main() {
       expect(keyFinder('pinyin-final-er'), findsOneWidget);
       expect(keyFinder('pinyin-final-vn'), findsOneWidget);
       expect(keyFinder('pinyin-final-van'), findsOneWidget);
-      expect(keyFinder('pinyin-final-ueng'), findsOneWidget);
+      // 不再提供 ueng 韵母键（w + eng 才是 weng）。
+      expect(keyFinder('pinyin-final-ueng'), findsNothing);
+      expect(find.text('ueng'), findsNothing);
       expect(
-        find.descendant(
-          of: keyFinder('pinyin-final-ueng'),
-          matching: find.text('ueng'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widget<InkWell>(keyFinder('pinyin-final-ueng'))
-            .focusNode
-            ?.debugLabel,
-        'tv-ime-key-pinyin-final-ueng',
+        find.textContaining('ueng'),
+        findsNothing,
       );
 
       // 英文 QWERTY 模式：26 字母 + 4 操作键 = 30 个按键，3 字母行 + 1 操作行。
@@ -433,7 +479,7 @@ void main() {
       // 韵母步同样等大无溢出。
       await tapKey(tester, 'pinyin-initial-b');
       final finalElements = allKeyRects().evaluate().toList();
-      expect(finalElements, hasLength(40));
+      expect(finalElements, hasLength(39));
       final finalSizes = finalElements
           .map((e) => (e.renderObject! as RenderBox).size)
           .toSet();
@@ -538,7 +584,7 @@ void main() {
       expect(changes.last, 'zhong');
       expect(keyFinder('pinyin-initial-zh'), findsOneWidget);
       expect(keyFinder('pinyin-final-ong'), findsNothing);
-      expect(find.text('内置常用词候选（非完整词库）'), findsOneWidget);
+      expect(find.text('离线词典候选（非完整词库）'), findsOneWidget);
       expect(
         find.byKey(const ValueKey<String>('tv-ime-candidate-local-中')),
         findsOneWidget,
@@ -597,45 +643,49 @@ void main() {
 
       // 无候选时保留拼音原文，搜索键走真实 onSubmitted（原 submit）。
       await tapKey(tester, 'pinyin-initial-b');
-      await tapKey(tester, 'pinyin-final-a');
-      expect(controller.text, 'ba');
+      await tapKey(tester, 'pinyin-final-eng');
+      await tapKey(tester, 'pinyin-initial-d');
+      await tapKey(tester, 'pinyin-final-ian');
+      await tapKey(tester, 'pinyin-initial-d');
+      await tapKey(tester, 'pinyin-final-ian');
+      expect(controller.text, 'bengdiandian');
+      expect(find.text('离线词典候选（非完整词库）'), findsNothing);
+      expect(find.text('暂无候选，可直接按拼音原文搜索'), findsOneWidget);
       await tapKey(tester, 'action-search');
       expect(submits, 1);
-      expect(controller.text, 'ba');
+      expect(controller.text, 'bengdiandian');
     });
 
-    testWidgets('「无声母」不写占位，选韵母走原零声母表拼成规范音节', (tester) async {
+    testWidgets('「无声母」不写占位，选韵母走原零声母表拼成规范音节，无 ueng 键', (
+      tester,
+    ) async {
       final controller = TextEditingController();
       await pumpKeyboard(tester, controller: controller);
 
-      // 初始步只有声母，无声母在声母网格内。
+      // 初始步只有声母，无声母在声母网格内，提示里也不出现 ueng。
       expect(keyFinder('pinyin-initial-zero'), findsOneWidget);
       expect(keyFinder('pinyin-final-ueng'), findsNothing);
+      expect(find.textContaining('ueng'), findsNothing);
       await tapKey(tester, 'pinyin-initial-zero');
       // 选了无声母但还没选韵母：查询仍为空，不能写入占位符。
       expect(controller.text, isEmpty);
       expect(keyFinder('pinyin-initial-zero'), findsNothing);
-      expect(keyFinder('pinyin-final-ueng'), findsOneWidget);
+      expect(keyFinder('pinyin-final-ueng'), findsNothing);
+      expect(find.textContaining('ueng'), findsNothing);
       expect(
         find.textContaining('当前声母：无声母'),
         findsOneWidget,
       );
 
-      // 无声母 + ueng -> weng（原 spell(null, 'ueng')）。
-      await tapKey(tester, 'pinyin-final-ueng');
-      expect(controller.text, 'weng');
-      expect(keyFinder('pinyin-initial-zero'), findsOneWidget);
-      expect(keyFinder('pinyin-final-ueng'), findsNothing);
-
       // 无声母 + a -> a；无声母 + u -> wu。
+      await tapKey(tester, 'pinyin-final-a');
+      expect(controller.text, 'a');
+      expect(keyFinder('pinyin-initial-zero'), findsOneWidget);
+      expect(keyFinder('pinyin-final-a'), findsNothing);
+
       await tapKey(tester, 'action-clear');
       await tapKey(tester, 'pinyin-initial-zero');
       expect(controller.text, isEmpty);
-      await tapKey(tester, 'pinyin-final-a');
-      expect(controller.text, 'a');
-
-      await tapKey(tester, 'action-clear');
-      await tapKey(tester, 'pinyin-initial-zero');
       await tapKey(tester, 'pinyin-final-u');
       expect(controller.text, 'wu');
     });
@@ -693,21 +743,31 @@ void main() {
       expect(keyFinder('pinyin-final-a'), findsNothing);
     });
 
-    testWidgets('w 声母与零声母 ueng 可输入 weng，w+uo 被拒绝', (tester) async {
+    testWidgets('w 声母可输入 weng，w+uo 被拒绝，无 ueng 键，候选来自离线词典', (
+      tester,
+    ) async {
       final controller = TextEditingController();
       await pumpKeyboard(tester, controller: controller);
 
+      expect(find.textContaining('ueng'), findsNothing);
       // w + eng -> weng（w 声母走自身合法音节表）。
       await tapKey(tester, 'pinyin-initial-w');
+      expect(keyFinder('pinyin-final-ueng'), findsNothing);
+      expect(find.textContaining('ueng'), findsNothing);
       await tapKey(tester, 'pinyin-final-eng');
       expect(controller.text, 'weng');
+      expect(
+        find.byKey(const ValueKey<String>('tv-ime-candidate-local-翁')),
+        findsOneWidget,
+      );
 
-      // 无声母 + ueng -> weng，只映射到这一种拼写。
+      // 无声母也没有 ueng 键：选 eng 得到零声母规范拼写 eng，不是 weng。
       await tapKey(tester, 'action-clear');
       await tapKey(tester, 'pinyin-initial-zero');
       expect(controller.text, isEmpty);
-      await tapKey(tester, 'pinyin-final-ueng');
-      expect(controller.text, 'weng');
+      expect(keyFinder('pinyin-final-ueng'), findsNothing);
+      await tapKey(tester, 'pinyin-final-eng');
+      expect(controller.text, 'eng');
 
       // w + uo 不是合法音节，不能重复零声母 uo -> wo 的映射。
       await tapKey(tester, 'action-clear');
@@ -720,6 +780,86 @@ void main() {
       );
       // 被标禁的韵母仍保持焦点可达，可退回重选。
       expect(keyFinder('pinyin-final-uo'), findsOneWidget);
+    });
+
+    testWidgets('离线词典同一拼音候选可分页展开并选中后续页候选', (tester) async {
+      final controller = TextEditingController();
+      final changes = <String>[];
+      await pumpKeyboard(
+        tester,
+        controller: controller,
+        onChanged: changes.add,
+      );
+
+      await tapKey(tester, 'pinyin-initial-zh');
+      await tapKey(tester, 'pinyin-final-ong');
+      expect(controller.text, 'zhong');
+      expect(find.text('离线词典候选（非完整词库）'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('tv-ime-candidate-local-中')),
+        findsOneWidget,
+      );
+
+      final pageLabelFinder = find.byKey(
+        const ValueKey<String>('tv-ime-local-page'),
+      );
+      expect(pageLabelFinder, findsOneWidget);
+      final firstPageLabel = tester.widget<Text>(pageLabelFinder).data;
+      expect(firstPageLabel, contains('共'));
+      final nextFinder = find.byKey(
+        const ValueKey<String>('tv-ime-candidate-local-next'),
+      );
+      expect(nextFinder, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('tv-ime-candidate-local-prev')),
+        findsNothing,
+      );
+
+      List<String> localChipLabels() {
+        final chips = find.byWidgetPredicate((widget) {
+          final key = widget.key;
+          return key is ValueKey<String> &&
+              key.value.startsWith('tv-ime-candidate-local-') &&
+              key.value != 'tv-ime-candidate-local-prev' &&
+              key.value != 'tv-ime-candidate-local-next';
+        });
+        return chips
+            .evaluate()
+            .map(
+              (element) => (element.widget.key! as ValueKey<String>).value
+                  .substring('tv-ime-candidate-local-'.length),
+            )
+            .toList();
+      }
+
+      final firstPage = localChipLabels();
+      expect(firstPage, hasLength(8));
+      expect(firstPage, contains('中'));
+
+      await tester.ensureVisible(nextFinder);
+      await tester.tap(nextFinder);
+      await tester.pump();
+
+      final secondPageLabel = tester.widget<Text>(pageLabelFinder).data;
+      expect(secondPageLabel, isNot(firstPageLabel));
+      expect(
+        find.byKey(const ValueKey<String>('tv-ime-candidate-local-prev')),
+        findsOneWidget,
+      );
+      final secondPage = localChipLabels();
+      expect(secondPage, hasLength(8));
+      expect(secondPage.toSet().intersection(firstPage.toSet()), isEmpty);
+      expect(secondPage, isNot(contains('中')));
+
+      final target = secondPage.first;
+      final targetFinder = find.byKey(
+        ValueKey<String>('tv-ime-candidate-local-$target'),
+      );
+      await tester.ensureVisible(targetFinder);
+      await tester.tap(targetFinder);
+      await tester.pump();
+      expect(controller.text, target);
+      expect(changes.last, target);
     });
 
     testWidgets('在线搜索建议中的汉字候选可替换查询，非汉字建议不冒充转字', (

@@ -23,6 +23,7 @@ import 'package:PiliPlus/pages/login_log/controller.dart';
 import 'package:PiliPlus/pages/member/controller.dart';
 import 'package:PiliPlus/pages/member/widget/medal_wall.dart';
 import 'package:PiliPlus/pages/member/widget/reserve_button.dart';
+import 'package:PiliPlus/pages/member/widget/tv_member_layout.dart';
 import 'package:PiliPlus/pages/member/widget/user_info_card.dart';
 import 'package:PiliPlus/pages/member_cheese/view.dart';
 import 'package:PiliPlus/pages/member_contribute/controller.dart';
@@ -87,6 +88,9 @@ class _MemberPageState extends State<MemberPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (PlatformUtils.isTv) {
+      return TvMemberLayout(controller: _userController, heroTag: _heroTag);
+    }
     final theme = Theme.of(context).colorScheme;
     final padding = MediaQuery.viewPaddingOf(context);
     return Material(
@@ -191,7 +195,7 @@ class _MemberPageState extends State<MemberPage> {
       useSafeArea: true,
       isScrollControlled: true,
       constraints: BoxConstraints(
-        maxWidth: math.min(640, MediaQuery.shortestSideOf(context)),
+        maxWidth: math.min(640, MediaQuery.sizeOf(context).shortestSide),
       ),
       builder: (context) {
         final scheme = ColorScheme.of(context);

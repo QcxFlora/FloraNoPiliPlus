@@ -6,15 +6,15 @@ import 'package:material_ui/material_ui.dart';
 class TvBrowseScope extends InheritedWidget {
   const TvBrowseScope({
     super.key,
-    required this.onSearch,
     required super.child,
+    this.onSearch,
     this.flow,
     this.active = true,
     this.savedTabId,
     this.onTabSelected,
   });
 
-  final VoidCallback onSearch;
+  final VoidCallback? onSearch;
   final TvBrowseFlow? flow;
   final bool active;
   final String? savedTabId;
@@ -74,7 +74,7 @@ class TvBrowseContent extends StatelessWidget {
   }
 }
 
-class TvBrowseBar extends StatelessWidget {
+class TvBrowseBar extends StatefulWidget {
   const TvBrowseBar({
     super.key,
     this.title,
@@ -110,18 +110,50 @@ class TvBrowseBar extends StatelessWidget {
   final Widget? actions;
 
   @override
+  State<TvBrowseBar> createState() => _TvBrowseBarState();
+}
+
+class _TvBrowseBarState extends State<TvBrowseBar> {
+  /// Last confirmed tab. Focus movement previews a tab without confirming it;
+  /// only OK / a click updates this and persists the stable ID.
+  int? _confirmedIndex;
+  int? _previewIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _confirmedIndex = widget.selectedIndex;
+  }
+
+  @override
+  void didUpdateWidget(TvBrowseBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedIndex == oldWidget.selectedIndex) return;
+    if (_previewIndex == widget.selectedIndex) return;
+    _confirmedIndex = widget.selectedIndex;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = ColorScheme.of(context);
     final scope = TvBrowseScope.maybeOf(context);
     final flow = scope?.flow;
     final search = scope?.onSearch;
+    final title = widget.title;
+    final tabs = widget.tabs;
+    final selectedIndex = widget.selectedIndex;
+    final onSelected = widget.onSelected;
+    final onReselected = widget.onReselected;
+    final canSelect = widget.canSelect;
+    final leading = widget.leading;
+    final actions = widget.actions;
     final showOverview = flow != null && tabs.isEmpty;
     final labels = showOverview ? [title ?? '总览'] : tabs;
     final selected = showOverview ? 0 : selectedIndex;
     final bar = Material(
       color: scheme.surface,
       child: SizedBox(
-        height: height,
+        height: TvBrowseBar.height,
         child: DecoratedBox(
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: FloraTokens.line(scheme))),
@@ -129,7 +161,7 @@ class TvBrowseBar extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final showSearchLabel =
-                  constraints.maxWidth >= _searchLabelBreakpoint;
+                  constraints.maxWidth >= TvBrowseBar._searchLabelBreakpoint;
               return Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: FloraTokens.sp3,
@@ -137,7 +169,7 @@ class TvBrowseBar extends StatelessWidget {
                 child: Row(
                   children: [
                     if (leading != null) ...[
-                      leading!,
+                      leading,
                       const SizedBox(width: FloraTokens.sp1),
                     ],
                     Expanded(
@@ -167,11 +199,23 @@ class TvBrowseBar extends StatelessWidget {
                                   : onSelected == null && onReselected == null
                                   ? null
                                   : (index) => _activate(scope, index),
+                              onFocused:
+                                  flow?.collapseMenus == true && tabs.isNotEmpty
+                                  ? (index) {
+                                      if (scope?.active != true ||
+                                          canSelect?.call(index) == false) {
+                                        return;
+                                      }
+                                      if (index == selectedIndex) return;
+                                      _previewIndex = index;
+                                      onSelected?.call(index);
+                                    }
+                                  : null,
                             ),
                     ),
                     if (actions != null) ...[
                       const SizedBox(width: FloraTokens.sp1),
-                      actions!,
+                      actions,
                     ],
                     if (search != null) ...[
                       const SizedBox(width: FloraTokens.sp2),
@@ -183,9 +227,9 @@ class TvBrowseBar extends StatelessWidget {
                           label: '搜索',
                           child: SizedBox(
                             width: showSearchLabel
-                                ? _searchWidth
-                                : _searchHeight,
-                            height: _searchHeight,
+                                ? TvBrowseBar._searchWidth
+                                : TvBrowseBar._searchHeight,
+                            height: TvBrowseBar._searchHeight,
                             child: Ink(
                               decoration: BoxDecoration(
                                 border: Border.all(
@@ -258,31 +302,39 @@ class TvBrowseBar extends StatelessWidget {
           );
   }
 
-  /// Confirming a tab with OK or the mouse. Arrows never come through here:
-  /// they only move focus, so they cannot refresh or change the selection.
+  /// Confirming a tab with OK or the mouse. Focus movement previews through
+  /// [onSelected] without coming through here, so previews never persist a
+  /// stable ID or trigger the reselect refresh.
   void _activate(TvBrowseScope? scope, int index) {
     final flow = scope?.flow;
+    final tabs = widget.tabs;
     // The overview has no real tabs; it must not fall back to a generic
     // refresh and keeps its old "enter content" behaviour.
     if (flow != null && tabs.isEmpty) {
       flow.moveTo(.content);
       return;
     }
-    if (index == selectedIndex) {
-      final onReselected = this.onReselected;
+    final wasPreviewed =
+        _previewIndex == index && widget.selectedIndex == index;
+    if (index == _confirmedIndex) {
+      final onReselected = widget.onReselected;
       if (onReselected != null) {
         onReselected(index);
         // Refreshing a tab that came from the default/fallback because its
         // saved ID was missing or deleted must pin the tab that actually
         // refreshed. Without this the next launch falls back again.
         _rememberStableId(scope, index);
+        _confirmedIndex = index;
+        _previewIndex = null;
         flow?.moveTo(.content);
         return;
       }
       // Without the new callback, reselecting keeps the old select path.
     }
-    onSelected?.call(index);
+    if (!wasPreviewed) widget.onSelected?.call(index);
     _rememberStableId(scope, index);
+    _confirmedIndex = index;
+    _previewIndex = null;
     flow?.moveTo(.content);
   }
 
@@ -292,7 +344,7 @@ class TvBrowseBar extends StatelessWidget {
   /// "推荐" row is a placeholder and must not overwrite saved Hive state.
   /// A shorter/empty ID list is also ignored rather than saved empty.
   void _rememberStableId(TvBrowseScope? scope, int index) {
-    final ids = tabIds;
+    final ids = widget.tabIds;
     if (ids == null || index < 0 || index >= ids.length) return;
     final id = ids[index];
     if (id.isEmpty) return;
@@ -306,16 +358,19 @@ class _TabStrip extends StatelessWidget {
     required this.tabs,
     required this.selectedIndex,
     this.onSelected,
+    this.onFocused,
   });
 
   final List<String> tabs;
   final int selectedIndex;
   final ValueChanged<int>? onSelected;
+  final ValueChanged<int>? onFocused;
 
   @override
   Widget build(BuildContext context) {
     final scheme = ColorScheme.of(context);
     final onSelected = this.onSelected;
+    final onFocused = this.onFocused;
     // Mount every tab so DPAD can reach tabs just outside the viewport.
     return SingleChildScrollView(
       primary: false,
@@ -330,6 +385,7 @@ class _TabStrip extends StatelessWidget {
               child: _Choice(
                 selected: index == selectedIndex,
                 onTap: onSelected == null ? null : () => onSelected(index),
+                onFocused: onFocused == null ? null : () => onFocused(index),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: FloraTokens.sp2,
@@ -379,6 +435,7 @@ class _Choice extends StatefulWidget {
     required this.onTap,
     required this.child,
     this.autofocus = false,
+    this.onFocused,
   });
 
   final bool selected;
@@ -386,12 +443,25 @@ class _Choice extends StatefulWidget {
   final Widget child;
   final bool autofocus;
 
+  /// Focus movement previews the item; it never confirms or persists it.
+  final VoidCallback? onFocused;
+
   @override
   State<_Choice> createState() => _ChoiceState();
 }
 
 class _ChoiceState extends State<_Choice> {
   final _node = TvBrowseChoiceNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _node.addListener(_handleFocus);
+  }
+
+  void _handleFocus() {
+    if (_node.hasFocus) widget.onFocused?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -406,6 +476,7 @@ class _ChoiceState extends State<_Choice> {
 
   @override
   void dispose() {
+    _node.removeListener(_handleFocus);
     _node.dispose();
     super.dispose();
   }
@@ -471,11 +542,14 @@ class TvBrowseRail extends StatelessWidget {
     required this.destinations,
     required this.selectedId,
     required this.onSelected,
-    required this.account,
-    required this.accountSelected,
-    required this.onAccount,
+    this.account,
+    this.accountSelected = false,
+    this.onAccount,
+    this.accountLabel = '账号',
+    this.accountDestinations = const [],
     this.safeInsets = EdgeInsets.zero,
     this.flow,
+    this.onPreview,
   });
 
   final TvBrowseFlow? flow;
@@ -485,10 +559,28 @@ class TvBrowseRail extends StatelessWidget {
   final List<TvRailDestination> destinations;
   final Object? selectedId;
   final ValueChanged<Object> onSelected;
-  final Widget account;
+
+  /// Focus movement previews a destination's content without confirming it.
+  /// The account entry is deliberately excluded so focusing it never opens
+  /// the account area.
+  final ValueChanged<Object>? onPreview;
+  final Widget? account;
+  final String accountLabel;
   final bool accountSelected;
-  final VoidCallback onAccount;
+  final VoidCallback? onAccount;
+  final List<TvRailDestination> accountDestinations;
   final EdgeInsets safeInsets;
+
+  Widget _item(TvRailDestination entry) => _RailItem(
+    key: ValueKey(entry.id),
+    icon: entry.icon,
+    label: entry.label,
+    selected: entry.id == selectedId,
+    autofocus: flow == null && entry.id == selectedId,
+    onTap: () => onSelected(entry.id),
+    onFocused: onPreview == null ? null : () => onPreview!(entry.id),
+    height: FloraTokens.rowHeight,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -507,43 +599,41 @@ class TvBrowseRail extends StatelessWidget {
               top: safeInsets.top + FloraTokens.sp3,
               bottom: safeInsets.bottom + FloraTokens.sp2,
             ),
-            child: Column(
-              children: [
-                Flexible(
-                  child: SingleChildScrollView(
-                    primary: false,
-                    child: Column(
-                      children: [
-                        for (final entry in destinations)
-                          _RailItem(
-                            key: ValueKey(entry.id),
-                            icon: entry.icon,
-                            label: entry.label,
-                            selected: entry.id == selectedId,
-                            autofocus: flow == null && entry.id == selectedId,
-                            onTap: () => onSelected(entry.id),
-                            height: FloraTokens.rowHeight,
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(
+                children: [
+                  ...destinations.map(_item),
+                  if (destinations.isNotEmpty &&
+                      (account != null || accountDestinations.isNotEmpty))
+                    const FloraDivider(),
+                  if (account case final avatar?)
+                    if (onAccount case final open?)
+                      _RailItem(
+                        key: const ValueKey('tv-account'),
+                        icon: SizedBox.square(
+                          dimension: _accountSize,
+                          child: avatar,
+                        ),
+                        label: accountLabel,
+                        showLabel: false,
+                        height: _accountSize + FloraTokens.sp4,
+                        selected: accountSelected,
+                        autofocus: flow == null && accountSelected,
+                        onTap: open,
+                      )
+                    else
+                      ExcludeFocus(
+                        child: Center(
+                          child: SizedBox.square(
+                            dimension: _accountSize,
+                            child: avatar,
                           ),
-                      ],
-                    ),
-                  ),
-                ),
-                const FloraDivider(),
-                _RailItem(
-                  key: const ValueKey('tv-account'),
-                  icon: SizedBox.square(
-                    dimension: _accountSize,
-                    child: account,
-                  ),
-                  // The avatar is the entry; do not render a second "我的" item.
-                  label: '我的',
-                  showLabel: false,
-                  height: _accountSize + FloraTokens.sp4,
-                  selected: accountSelected,
-                  autofocus: flow == null && accountSelected,
-                  onTap: onAccount,
-                ),
-              ],
+                        ),
+                      ),
+                  ...accountDestinations.map(_item),
+                ],
+              ),
             ),
           ),
         ),
@@ -565,6 +655,7 @@ class _RailItem extends StatelessWidget {
     required this.height,
     this.showLabel = true,
     this.autofocus = false,
+    this.onFocused,
   });
 
   final Widget icon;
@@ -574,6 +665,7 @@ class _RailItem extends StatelessWidget {
   final double height;
   final bool showLabel;
   final bool autofocus;
+  final VoidCallback? onFocused;
 
   @override
   Widget build(BuildContext context) {
@@ -600,6 +692,7 @@ class _RailItem extends StatelessWidget {
             selected: selected,
             autofocus: autofocus,
             onTap: onTap,
+            onFocused: onFocused,
             child: SizedBox(
               width: double.infinity,
               height: height,

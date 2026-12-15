@@ -17,9 +17,23 @@ import 'package:material_ui/material_ui.dart';
 class HistoryController
     extends MultiSelectController<HistoryData, HistoryItemModel>
     with GetSingleTickerProviderStateMixin {
-  HistoryController(this.type);
+  HistoryController(
+    this.type, {
+    this.baseController,
+    this.loadStatus = true,
+  });
 
-  late final baseCtr = Get.put(HistoryBaseController());
+  final HistoryBaseController? baseController;
+  final bool loadStatus;
+  HistoryBaseController? _resolvedBase;
+
+  HistoryBaseController get baseCtr {
+    final base = _resolvedBase ?? baseController;
+    if (base != null) return base;
+    final created = Get.put(HistoryBaseController());
+    _resolvedBase = created;
+    return created;
+  }
 
   Account get account => baseCtr.account;
 
@@ -39,7 +53,7 @@ class HistoryController
   @override
   void onInit() {
     super.onInit();
-    historyStatus();
+    if (loadStatus) historyStatus();
     queryData();
   }
 

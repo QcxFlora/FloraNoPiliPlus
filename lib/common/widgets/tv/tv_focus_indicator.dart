@@ -1,6 +1,11 @@
 import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// A composite widget that owns its focus outline and scrolling uses this node.
+class TvSelfManagedFocusNode extends FocusNode {
+  TvSelfManagedFocusNode({super.debugLabel});
+}
+
 /// 电视端全局焦点指示 + 自动滚动。
 ///
 /// 为什么是"全局"而不是逐个列表包 `TvFocusCard`：
@@ -55,7 +60,7 @@ class _TvFocusIndicatorState extends State<TvFocusIndicator> {
       if (!mounted) return;
       final current = FocusManager.instance.primaryFocus;
       if (!identical(current, node)) return;
-      if (current == null) {
+      if (current == null || current is TvSelfManagedFocusNode) {
         if (_rect != null) setState(() => _rect = null);
         return;
       }
@@ -64,7 +69,9 @@ class _TvFocusIndicatorState extends State<TvFocusIndicator> {
   }
 
   void _sync(FocusNode node) {
-    if (!mounted || !identical(node, FocusManager.instance.primaryFocus)) return;
+    if (!mounted || !identical(node, FocusManager.instance.primaryFocus)) {
+      return;
+    }
     final context = node.context;
     if (context == null) return;
 
@@ -79,21 +86,23 @@ class _TvFocusIndicatorState extends State<TvFocusIndicator> {
     // 而不是贴着上下边缘——遥控器长按连发时视线才追得上。
     final axis = Scrollable.maybeOf(context)?.position.axis ?? Axis.vertical;
     Scrollable.ensureVisible(
-      context,
-      alignment: axis == Axis.vertical ? 0.35 : 0.25,
-      duration: const Duration(milliseconds: 160),
-      curve: Curves.easeOut,
-    ).then<void>(
-      (_) {},
-      // 页面在滚动动画结束前被销毁时会抛 ScrollPosition disposed，忽略即可
-      onError: (Object _) {},
-    ).whenComplete(() {
-      if (!mounted) return;
-      // 滚动结束后坐标会变，再量一次
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _measure(node);
-      });
-    });
+          context,
+          alignment: axis == Axis.vertical ? 0.35 : 0.25,
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+        )
+        .then<void>(
+          (_) {},
+          // 页面在滚动动画结束前被销毁时会抛 ScrollPosition disposed，忽略即可
+          onError: (Object _) {},
+        )
+        .whenComplete(() {
+          if (!mounted) return;
+          // 滚动结束后坐标会变，再量一次
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _measure(node);
+          });
+        });
   }
 
   /// 焦点是否已经"舒服地"落在可视区里（四周留 12% 边距）。
@@ -110,8 +119,7 @@ class _TvFocusIndicatorState extends State<TvFocusIndicator> {
         !renderObject.hasSize) {
       return true; // 拿不到尺寸时宁可不滚
     }
-    final viewRect =
-        viewport.localToGlobal(Offset.zero) & viewport.size;
+    final viewRect = viewport.localToGlobal(Offset.zero) & viewport.size;
     final itemRect =
         renderObject.localToGlobal(Offset.zero) & renderObject.size;
     final marginX = viewRect.width * 0.12;
@@ -123,10 +131,14 @@ class _TvFocusIndicatorState extends State<TvFocusIndicator> {
   }
 
   void _measure(FocusNode node) {
-    if (!mounted) return;
+    if (!mounted || !identical(node, FocusManager.instance.primaryFocus)) {
+      return;
+    }
     final context = node.context;
     final renderObject = context?.findRenderObject();
-    if (renderObject is! RenderBox || !renderObject.attached || !renderObject.hasSize) {
+    if (renderObject is! RenderBox ||
+        !renderObject.attached ||
+        !renderObject.hasSize) {
       return;
     }
     final rect = renderObject.localToGlobal(Offset.zero) & renderObject.size;

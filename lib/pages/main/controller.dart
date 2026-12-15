@@ -15,6 +15,7 @@ import 'package:PiliPlus/pages/main/tv_browse_memory.dart';
 import 'package:PiliPlus/pages/rcmd/controller.dart';
 import 'package:PiliPlus/pages/mine/view.dart';
 import 'package:PiliPlus/services/account_service.dart';
+import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
@@ -47,8 +48,10 @@ class MainController extends GetxController
   List<String> get tvSections => [
     for (final tab in homeController.tabs) tab.name,
     NavigationBarType.dynamics.name,
+    TvBrowseMemory.history,
+    TvBrowseMemory.subscriptions,
+    TvBrowseMemory.later,
     TvBrowseMemory.favorites,
-    NavigationBarType.mine.name,
   ];
 
   final RxInt dynCount = 0.obs;
@@ -92,10 +95,11 @@ class MainController extends GetxController
     if (PlatformUtils.isTv) {
       final saved = TvBrowseMemory.section;
       final home = homeController;
-      final fallback = navigationBars[selectedIndex.value] == .home
-          ? home.tabs[home.tabController.index].name
-          : navigationBars[selectedIndex.value].name;
-      tvSection = (saved != null && tvSections.contains(saved) ? saved : fallback).obs;
+      final fallback = navigationBars[selectedIndex.value] == .dynamics
+          ? NavigationBarType.dynamics.name
+          : home.tabs[home.tabController.index].name;
+      tvSection =
+          (saved != null && tvSections.contains(saved) ? saved : fallback).obs;
       _syncTvSection(tvSection.value);
     } else {
       controller = mainTabBarView
@@ -107,8 +111,11 @@ class MainController extends GetxController
           : PageController(initialPage: selectedIndex.value);
     }
 
-    hideBottomBar = !PlatformUtils.isTv &&
-        !useSideBar && navigationBars.length > 1 && Pref.hideBottomBar;
+    hideBottomBar =
+        !PlatformUtils.isTv &&
+        !useSideBar &&
+        navigationBars.length > 1 &&
+        Pref.hideBottomBar;
     if (hideBottomBar) {
       switch (barHideType) {
         case .instant:
@@ -305,6 +312,10 @@ class MainController extends GetxController
     selectedIndex.value = navigationBars.indexOf(nav);
   }
 
+  void previewTvSection(String id) {
+    if (tvSections.contains(id) && tvSection.value != id) tvSection.value = id;
+  }
+
   void selectTvSection(String id) {
     if (!tvSections.contains(id)) return;
     feedBack();
@@ -322,8 +333,20 @@ class MainController extends GetxController
     }
   }
 
+  void openTvAccount() {
+    if (!accountService.isLogin.value) {
+      Get.toNamed('/loginPage');
+      return;
+    }
+    Get.toNamed('/member?mid=${Accounts.main.mid}');
+  }
+
   int? _mineIndex;
   void toMinePage() {
+    if (PlatformUtils.isTv) {
+      openTvAccount();
+      return;
+    }
     _mineIndex ??= navigationBars.indexOf(NavigationBarType.mine);
     if (_mineIndex != -1) {
       setIndex(_mineIndex!);
@@ -339,9 +362,15 @@ class MainController extends GetxController
   void setIndex(int value) {
     if (PlatformUtils.isTv) {
       final nav = navigationBars[value];
-      selectTvSection(nav == .home
-          ? homeController.tabs[homeController.tabController.index].name
-          : nav.name);
+      if (nav == .mine) {
+        openTvAccount();
+        return;
+      }
+      selectTvSection(
+        nav == .home
+            ? homeController.tabs[homeController.tabController.index].name
+            : nav.name,
+      );
       return;
     }
     feedBack();
@@ -392,7 +421,8 @@ class MainController extends GetxController
   bool refreshRecommendations() {
     if (PlatformUtils.isTv &&
         (tvSection.value != HomeTabType.rcmd.name ||
-            (TvBrowseMemory.readTab(HomeTabType.rcmd.name) ?? 'feed') != 'feed' ||
+            (TvBrowseMemory.readTab(HomeTabType.rcmd.name) ?? 'feed') !=
+                'feed' ||
             !Get.isRegistered<RcmdController>())) {
       return false;
     }

@@ -180,6 +180,8 @@ void _expectLayout(WidgetTester tester) {
   expect(find.text(_upName), findsOneWidget);
   expect(find.text(_introText), findsOneWidget);
   expect(find.text('相关推荐'), findsOneWidget);
+  expect(find.text('-10 秒'), findsNothing);
+  expect(find.text('+10 秒'), findsNothing);
   // 生产 TvVideoSidebar：选集在上、相关推荐在下，且选集条是 TvEpisodeStrip。
   expect(find.text('EPISODES'), findsOneWidget);
   expect(find.text('RELATED'), findsOneWidget);
@@ -408,14 +410,7 @@ class _PlayerChromePreview extends StatelessWidget {
               spacing: FloraTokens.sp5,
               children: [
                 Icon(Icons.play_arrow, size: 18, color: muted),
-                for (final label in const [
-                  '-10 秒',
-                  '+10 秒',
-                  '选集',
-                  '1080P',
-                  '弹幕',
-                  '全屏',
-                ])
+                for (final label in const ['选集', '1080P', '弹幕', '全屏'])
                   Text(label, style: TextStyle(fontSize: 12, color: muted)),
               ],
             ),

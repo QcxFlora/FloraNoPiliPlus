@@ -6,6 +6,9 @@ import 'package:PiliPlus/utils/storage.dart';
 /// or when the live API returns a different list of categories.
 abstract final class TvBrowseMemory {
   static const _key = 'flora.tvBrowse.v1';
+  static const history = 'history';
+  static const subscriptions = 'subscriptions';
+  static const later = 'later';
   static const favorites = 'favorites';
 
   static Map<dynamic, dynamic> get _current {
@@ -35,7 +38,10 @@ abstract final class TvBrowseMemory {
 
   static void selectTab(String section, String id) {
     if (readTab(section) == id) return;
-    _save({'section': TvBrowseMemory.section ?? section, 'tabs': {..._tabs, section: id}});
+    _save({
+      'section': TvBrowseMemory.section ?? section,
+      'tabs': {..._tabs, section: id},
+    });
   }
 
   static void _save(Map<String, Object?> state) {

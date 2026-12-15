@@ -884,7 +884,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       .subtitle,
       .speed,
       if (isNotFileSource && flag) .qa,
-      if (!plPlayerController.isDesktopPip) .fullscreen,
+      // 电视端的窗口全屏入口由 TvPlayerControls 提供。
+      if (!plPlayerController.isDesktopPip && !PlatformUtils.isTv) .fullscreen,
     ];
     return PlayerBar(
       left: Row(

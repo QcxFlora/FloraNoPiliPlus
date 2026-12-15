@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
@@ -5,6 +7,8 @@ import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show ReloadScrollPhysics;
 import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_centered_grid.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/member/contribute_type.dart';
 import 'package:PiliPlus/models_new/space/space_archive/item.dart';
@@ -13,6 +17,7 @@ import 'package:PiliPlus/pages/member/controller.dart';
 import 'package:PiliPlus/pages/member_video/controller.dart';
 import 'package:PiliPlus/pages/member_video/widgets/video_card_h_member_video.dart';
 import 'package:PiliPlus/utils/grid.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -137,6 +142,14 @@ class _MemberVideoState extends State<MemberVideo>
   Widget build(BuildContext context) {
     super.build(context);
     final theme = Theme.of(context);
+    final locatingFromHistory =
+        _controller.isVideo && _controller.fromViewAid?.isNotEmpty == true;
+    // The history deep link keeps its server-side cursor and preceding-page loader.
+    if (PlatformUtils.isTv &&
+        !locatingFromHistory &&
+        TvBrowseScope.maybeOf(context) != null) {
+      return _buildTvGrid(theme);
+    }
     final padding = MediaQuery.viewPaddingOf(context);
     Widget child = CustomScrollView(
       physics: ReloadScrollPhysics(controller: _controller),
@@ -149,7 +162,7 @@ class _MemberVideoState extends State<MemberVideo>
         ),
       ],
     );
-    if (_controller.isVideo && _controller.fromViewAid?.isNotEmpty == true) {
+    if (locatingFromHistory) {
       child = ScaffoldLayout(
         body: fabAnimWrapper(child: child),
         fab: Obx(
@@ -243,22 +256,78 @@ class _MemberVideoState extends State<MemberVideo>
     };
   }
 
-  Widget _buildHeader(ThemeData theme) {
-    return SliverFloatingHeaderWidget(
-      backgroundColor: theme.colorScheme.surface,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 2.5, 8, 2.5),
-        child: Row(
+  Widget _buildTvGrid(ThemeData theme) => refreshIndicator(
+    key: _controller.refreshKey,
+    isClampingScrollPhysics: true,
+    onRefresh: _controller.onRefresh,
+    child: Obx(() {
+      final state = _controller.loadingState.value;
+      if (state case Success(response: final items?) when items.isNotEmpty) {
+        const padding = EdgeInsets.fromLTRB(6, 0, 6, 12);
+        return Column(
           children: [
-            ?_buildCount(),
-            ?_buildEpisodeBtn(theme),
-            const Spacer(),
-            _buildSortBtn(theme),
+            _videoActions(theme),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = math.max(
+                    1,
+                    ((constraints.maxWidth - padding.horizontal) /
+                            gridDelegate.maxCrossAxisExtent)
+                        .ceil(),
+                  );
+                  VideoCardHMemberVideo card(int index) =>
+                      VideoCardHMemberVideo(
+                        videoItem: items[index],
+                        fromViewAid: _controller.fromViewAid,
+                      );
+                  return TvCenteredGrid(
+                    focusLabel: '投稿视频',
+                    controller: _controller.scrollController,
+                    padding: padding,
+                    columns: columns,
+                    itemExtent: gridDelegate.mainAxisExtent,
+                    mainAxisSpacing: gridDelegate.mainAxisSpacing,
+                    crossAxisSpacing: gridDelegate.crossAxisSpacing,
+                    itemCount: items.length,
+                    itemBuilder: (_, index) => card(index),
+                    onActivate: (index) => card(index).open(),
+                    onLongActivate: (index) => card(index).open(autoPlay: true),
+                    onLoadMore: widget.type == .season
+                        ? null
+                        : _controller.onLoadMore,
+                  );
+                },
+              ),
+            ),
           ],
-        ),
-      ),
-    );
-  }
+        );
+      }
+      return CustomScrollView(
+        controller: _controller.scrollController,
+        primary: false,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [_buildBody(theme, state)],
+      );
+    }),
+  );
+
+  Widget _buildHeader(ThemeData theme) => SliverFloatingHeaderWidget(
+    backgroundColor: theme.colorScheme.surface,
+    child: _videoActions(theme),
+  );
+
+  Widget _videoActions(ThemeData theme) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 2.5, 8, 2.5),
+    child: Row(
+      children: [
+        ?_buildCount(),
+        ?_buildEpisodeBtn(theme),
+        const Spacer(),
+        _buildSortBtn(theme),
+      ],
+    ),
+  );
 
   Widget? _buildCount() {
     final count = _controller.count;

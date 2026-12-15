@@ -274,6 +274,8 @@ flutter:
     - path: assets/shaders/
     # 字库许可原文（HarmonyOS Sans Fonts License Agreement），"关于 → 字体与许可"里读它
     - path: assets/licenses/
+    # TV 搜索离线拼音词典（单字/多字，含来源与 MIT 许可说明，见 assets/dict/README.md）
+    - path: assets/dict/
 
   fonts:
     - family: digital_id_num

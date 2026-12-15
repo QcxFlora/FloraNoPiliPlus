@@ -14,6 +14,12 @@ import 'package:flutter/services.dart'
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
+bool isPlayerBackKey(LogicalKeyboardKey key) =>
+    key == LogicalKeyboardKey.escape ||
+    key == LogicalKeyboardKey.goBack ||
+    key == LogicalKeyboardKey.browserBack ||
+    (PlatformUtils.isTv && key == LogicalKeyboardKey.gameButtonB);
+
 class PlayerFocus extends StatelessWidget {
   const PlayerFocus({
     super.key,
@@ -68,14 +74,14 @@ class PlayerFocus extends StatelessWidget {
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) {
-            _togglePlayPause();
+            _togglePlayPause(allowSkip: PlatformUtils.isTv);
             onActivity?.call();
             return null;
           },
         ),
         ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
           onInvoke: (_) {
-            _togglePlayPause();
+            _togglePlayPause(allowSkip: PlatformUtils.isTv);
             onActivity?.call();
             return null;
           },
@@ -125,7 +131,7 @@ class PlayerFocus extends StatelessWidget {
           }
           final handled = _handleKey(context, event);
           if (handled || _shouldHandle(event.logicalKey)) {
-            onActivity?.call();
+            if (!isPlayerBackKey(event.logicalKey)) onActivity?.call();
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
@@ -135,11 +141,11 @@ class PlayerFocus extends StatelessWidget {
     );
   }
 
-  /// OK 键：暂停/播放（和空格同一个动作）
-  void _togglePlayPause() {
-    if (plPlayerController.videoPlayerController == null) return;
-    if (canPlay != null && !canPlay!()) return;
-    plPlayerController.onDoubleTapCenter();
+  /// canPlay 可以提交启播请求，因此要在检查原生播放器之前调用。
+  void _togglePlayPause({bool allowSkip = false}) {
+    if (canPlay?.call() == false || !hasPlayer) return;
+    if (allowSkip && (onSkipSegment?.call() ?? false)) return;
+    unawaited(plPlayerController.onDoubleTapCenter());
   }
 
   /// 虚拟遥控器方向键：左右快退/快进 10 秒，上下调音量
@@ -222,26 +228,15 @@ class PlayerFocus extends StatelessWidget {
 
     // 电视端遥控器专用按键（在方向键/OK 之前处理）：
     // 菜单键 -> 呼出/隐藏大号控制层；返回键 -> 全屏时退出全屏，否则返回上一页
-    if (event is KeyDownEvent) {
-      if (key == LogicalKeyboardKey.contextMenu) {
-        onMenu?.call();
-        return true;
+    if (event is KeyDownEvent && key == LogicalKeyboardKey.contextMenu) {
+      onMenu?.call();
+      return true;
+    }
+    if (isPlayerBackKey(key)) {
+      if (event is KeyDownEvent && !plPlayerController.exitFullScreenOnBack()) {
+        unawaited(Navigator.of(context).maybePop());
       }
-      if (key == LogicalKeyboardKey.escape ||
-          key == LogicalKeyboardKey.goBack ||
-          key == LogicalKeyboardKey.browserBack) {
-        if (isFullScreen) {
-          if (plPlayerController.controlsLock.value) {
-            plPlayerController
-              ..controlsLock.value = false
-              ..showControls.value = false;
-          }
-          plPlayerController.triggerFullScreen(status: false);
-        } else {
-          Navigator.of(context).maybePop();
-        }
-        return true;
-      }
+      return true;
     }
 
     final isKeyQ = key == LogicalKeyboardKey.keyQ;
@@ -265,6 +260,22 @@ class PlayerFocus extends StatelessWidget {
     } else if (event is KeyDownEvent) {
       if (introController?.isTripling ?? false) {
         introController!.onCancelTriple();
+      }
+    }
+
+    if (PlatformUtils.isTv) {
+      switch (key) {
+        case LogicalKeyboardKey.space:
+        case LogicalKeyboardKey.enter:
+        case LogicalKeyboardKey.numpadEnter:
+        case LogicalKeyboardKey.select:
+        case LogicalKeyboardKey.gameButtonA:
+        case LogicalKeyboardKey.mediaPlayPause:
+          if (event is KeyDownEvent) {
+            _togglePlayPause(allowSkip: key != LogicalKeyboardKey.space);
+          }
+          // Stop key repeats reaching Flutter's ActivateIntent shortcut.
+          return true;
       }
     }
 
@@ -331,11 +342,7 @@ class PlayerFocus extends StatelessWidget {
     if (event is KeyDownEvent) {
       switch (key) {
         case LogicalKeyboardKey.space:
-          if (plPlayerController.isLive || canPlay!()) {
-            if (hasPlayer) {
-              plPlayerController.onDoubleTapCenter();
-            }
-          }
+          _togglePlayPause();
           return true;
 
         case LogicalKeyboardKey.keyF:
@@ -403,16 +410,12 @@ class PlayerFocus extends StatelessWidget {
         case LogicalKeyboardKey.select:
         case LogicalKeyboardKey.gameButtonA:
         case LogicalKeyboardKey.mediaPlayPause:
-          if (onSkipSegment?.call() ?? false) {
-            return true;
-          }
-          // 电视端 OK/Enter/select/播放键 一律当作播放暂停；
-          // 原逻辑的 Enter 会打开弹幕输入框，电视上没有软键盘反而什么都做不了
-          if (key != LogicalKeyboardKey.enter || PlatformUtils.isTv) {
+          if (onSkipSegment?.call() ?? false) return true;
+          if (key == LogicalKeyboardKey.enter) {
+            onSendDanmaku();
+          } else {
             _togglePlayPause();
-            return true;
           }
-          onSendDanmaku();
           return true;
       }
 

@@ -188,6 +188,12 @@ void main() {
       findsOneWidget,
     );
     expect(
+      find.byKey(const ValueKey<String>('tv-ime-key-pinyin-final-ueng')),
+      findsNothing,
+      reason: '韵母盘已移除 ueng 键',
+    );
+    expect(find.text('ueng'), findsNothing);
+    expect(
       find.textContaining('韵母 · 当前声母：无声母'),
       findsOneWidget,
     );
@@ -237,30 +243,29 @@ void main() {
       'tvPlayerControlsCenter',
     );
 
-    // 三分区：顶区弹幕设置、中心播放/暂停、底区五键。
-    for (final id in <String>[
-      'tv-controls-danmaku',
-      'tv-controls-center',
-      'tv-controls-backward',
-      'tv-controls-forward',
-      'tv-controls-episodes',
-      'tv-controls-quality',
-      'tv-controls-fullscreen',
-    ]) {
-      expect(
-        find.byKey(ValueKey<String>(id)),
-        findsOneWidget,
-        reason: '缺少 TV 播放器控制键：$id',
-      );
+    // 全屏暂停：顶区弹幕设置、中心播放、底区仅选集和清晰度。
+    Finder button(String id) => find.byKey(ValueKey<String>('tv-controls-$id'));
+    for (final id in ['danmaku', 'center', 'episodes', 'quality']) {
+      expect(button(id), findsOneWidget, reason: '缺少 TV 播放器控制键：$id');
     }
-    expect(find.text('弹幕设置'), findsOneWidget);
-    expect(find.text('播放'), findsOneWidget);
-    expect(find.text('暂停'), findsNothing);
-    expect(find.text('后退10秒'), findsOneWidget);
-    expect(find.text('前进10秒'), findsOneWidget);
-    expect(find.text('选集'), findsOneWidget);
-    expect(find.text('清晰度'), findsOneWidget);
-    expect(find.text('退出全屏'), findsOneWidget);
+    for (final id in ['backward', 'forward', 'fullscreen']) {
+      expect(button(id), findsNothing, reason: '全屏覆层不显示该控制键：$id');
+    }
+    for (final label in ['弹幕设置', '播放', '选集', '清晰度']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    for (final label in ['暂停', '后退10秒', '前进10秒', '退出全屏']) {
+      expect(find.text(label), findsNothing);
+    }
+
+    final top = tester.getRect(button('danmaku'));
+    final center = tester.getRect(button('center'));
+    final episodes = tester.getRect(button('episodes'));
+    final quality = tester.getRect(button('quality'));
+    expect(top.bottom, lessThan(center.top));
+    expect(center.bottom, lessThan(episodes.top));
+    expect(episodes.center.dy, closeTo(quality.center.dy, 0.5));
+    expect(episodes.right, lessThan(quality.left));
 
     await _capturePng(
       tester,

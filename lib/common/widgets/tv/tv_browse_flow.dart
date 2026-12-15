@@ -1,15 +1,31 @@
 import 'dart:async';
 
+import 'package:PiliPlus/common/widgets/tv/tv_focus_indicator.dart';
 import 'package:flutter/widgets.dart';
 
 enum TvBrowseLevel { rail, header, content }
 
-/// The selected tab/item and the currently focused item are different things:
-/// arrows move focus; only OK commits a selection and advances this flow.
+/// Direction keys preview within a level. OK enters the next one, and Back
+/// restores the source level. Sections without categories can skip the header.
 class TvBrowseFlow extends ChangeNotifier {
+  TvBrowseFlow({this.collapseMenus = false});
+
+  final bool collapseMenus;
+  TvBrowseLevel _contentParent = TvBrowseLevel.header;
   TvBrowseLevel _level = TvBrowseLevel.rail;
   TvBrowseLevel get level => _level;
   final _scopes = <TvBrowseLevel, FocusScopeNode>{};
+  final _previousFocus = <FocusScopeNode, FocusNode>{};
+
+  /// Keep the secondary menu visible as a preview on the first level. The
+  /// current menu is removed from layout when focus descends into its content.
+  bool menuVisible(TvBrowseLevel menu) =>
+      !collapseMenus ||
+      switch (menu) {
+        .rail => _level == .rail,
+        .header => _level != .content,
+        .content => true,
+      };
   int _request = 0;
   bool _needsFocus = false;
   Timer? _loadingRetry;
@@ -24,12 +40,23 @@ class TvBrowseFlow extends ChangeNotifier {
   }
 
   void detach(TvBrowseLevel level, FocusScopeNode node) {
+    _previousFocus.remove(node);
     if (!identical(_scopes[level], node)) return;
     _scopes.remove(level);
     if (_level == level) _needsFocus = true;
   }
 
-  void moveTo(TvBrowseLevel level) {
+  void moveTo(TvBrowseLevel level, {TvBrowseLevel? returnTo}) {
+    final scope = _scopes[_level];
+    final previous = FocusManager.instance.primaryFocus;
+    if (scope != null &&
+        previous != null &&
+        scope.traversalDescendants.contains(previous)) {
+      _previousFocus[scope] = previous;
+    }
+    if (level == .content) {
+      _contentParent = returnTo ?? .header;
+    }
     _level = level;
     _needsFocus = true;
     notifyListeners();
@@ -70,11 +97,17 @@ class TvBrowseFlow extends ChangeNotifier {
       return false;
     }
     if (ModalRoute.of(scope.context!)?.isCurrent == false) return false;
+    final remembered = _previousFocus[scope];
+    if (remembered != null && scope.traversalDescendants.contains(remembered)) {
+      remembered.requestFocus();
+      return true;
+    }
     FocusNode? target;
     for (final node in scope.traversalDescendants) {
       if (node is FocusScopeNode || node.context == null) continue;
       target ??= node;
-      if (node is TvBrowseChoiceNode && node.selected) {
+      if ((node is TvBrowseChoiceNode && node.selected) ||
+          (level == .content && node is TvSelfManagedFocusNode)) {
         target = node;
         break;
       }
@@ -88,7 +121,7 @@ class TvBrowseFlow extends ChangeNotifier {
   }
 
   bool back() => switch (_level) {
-    .content => _backTo(.header),
+    .content => _backTo(_contentParent),
     .header => _backTo(.rail),
     .rail => false,
   };
@@ -161,11 +194,17 @@ class _TvBrowseRegionState extends State<TvBrowseRegion> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.flow,
     child: widget.child,
-    builder: (context, child) => FocusScope(
-      node: _focus,
-      canRequestFocus: widget.active && widget.flow.level == widget.level,
-      descendantsAreFocusable: widget.active && widget.flow.level == widget.level,
-      child: child!,
-    ),
+    builder: (context, child) {
+      final enabled = widget.active && widget.flow.level == widget.level;
+      return Offstage(
+        offstage: !widget.flow.menuVisible(widget.level),
+        child: FocusScope(
+          node: _focus,
+          canRequestFocus: enabled,
+          descendantsAreFocusable: enabled,
+          child: child!,
+        ),
+      );
+    },
   );
 }

@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
 import 'dart:math';
 
@@ -80,11 +81,95 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, clampDouble;
+import 'package:flutter/widgets.dart' as flutter show PopScope;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
+
+/// Coordinates the initial source load and an explicit play request for one
+/// video detail page. The player controller can be shared with another page.
+class VideoPlaybackStart {
+  VideoPlaybackStart(
+    this.video, {
+    required this.isActive,
+    required this.attachPlayer,
+  });
+
+  final VideoDetailController video;
+  final bool Function() isActive;
+  final VoidCallback attachPlayer;
+  Future<void>? _sourceLoad;
+  bool _starting = false;
+
+  PlPlayerController get _player => video.plPlayerController;
+
+  bool get _hasSource =>
+      video.isFileSource || (video.videoUrl != null && video.audioUrl != null);
+
+  bool get _hasReadyPlayer =>
+      video.videoState.value &&
+      _player.cid == video.cid.value &&
+      _player.videoPlayerController != null;
+
+  Future<void> loadSource({bool autoFullScreenFlag = false}) =>
+      _sourceLoad ??= video
+          .queryVideoUrl(autoFullScreenFlag: autoFullScreenFlag)
+          .whenComplete(() {
+            _sourceLoad = null;
+          });
+
+  /// A preloaded source isn't a playing video. Let the first OK start it,
+  /// and only let later presses toggle an already started player.
+  bool canToggle() {
+    if (!_starting &&
+        _sourceLoad == null &&
+        !video.isQuerying &&
+        !_player.processing &&
+        video.autoPlay &&
+        _hasReadyPlayer) {
+      return true;
+    }
+    unawaited(start());
+    return false;
+  }
+
+  Future<void> start() async {
+    if (_starting || !isActive()) return;
+    _starting = true;
+    final cid = video.cid.value;
+    try {
+      final pendingLoad = _sourceLoad;
+      if (pendingLoad != null) {
+        await pendingLoad;
+      } else if (!video.isQuerying && !_hasSource) {
+        await loadSource();
+      }
+      if (!isActive() ||
+          cid != video.cid.value ||
+          video.isQuerying ||
+          _player.processing ||
+          !_hasSource) {
+        return;
+      }
+
+      if (video.autoPlay && _hasReadyPlayer) return;
+      attachPlayer();
+      video.autoPlay = true;
+      if (_hasReadyPlayer) {
+        if (_player.autoEnterFullScreen) {
+          unawaited(_player.triggerFullScreen());
+        }
+        await _player.play();
+      } else {
+        await video.playerInit(autoplay: true, autoFullScreenFlag: true);
+      }
+    } finally {
+      _starting = false;
+    }
+  }
+}
 
 class VideoDetailPageV extends StatefulWidget {
   const VideoDetailPageV({super.key});
@@ -100,6 +185,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   late final VideoDetailController videoDetailController;
   late final VideoReplyController _videoReplyController;
   PlPlayerController? plPlayerController;
+  late final _playbackStart = VideoPlaybackStart(
+    videoDetailController,
+    isActive: () =>
+        mounted && isShowing && ModalRoute.isCurrentOf(context) == true,
+    attachPlayer: _attachPlayer,
+  );
 
   /// 电视端大号覆盖控制层：播放器按键时由 PlayerFocus 回调驱动显隐
   final GlobalKey<TvPlayerControlsState> tvControlsKey =
@@ -107,6 +198,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   /// 电视端播放器焦点节点：进入页面后主动聚焦，遥控器方向键不会落到页面小控件上
   final FocusNode tvPlayerFocusNode = FocusNode(debugLabel: 'tvPlayerFocus');
+  final GlobalKey _tvPlayerFocusKey = GlobalKey();
 
   final FocusNode _tvCommentFocus = FocusNode(debugLabel: 'tvVideoComments');
   bool _tvCommentsOpen = false;
@@ -212,15 +304,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     if (directPlayback) videoDetailController.autoPlay = true;
 
     // TV 短按停留在详情；长按是本次入口的明确请求，不受自动全屏偏好限制。
-    final initialization = videoDetailController.queryVideoUrl(
-      autoFullScreenFlag: !isTv,
-    );
-    if (videoDetailController.autoPlay) {
-      plPlayerController = videoDetailController.plPlayerController;
-      plPlayerController!
-        ..addStatusLister(playerListener)
-        ..addPositionListener(positionListener);
-    }
+    if (videoDetailController.autoPlay) _attachPlayer();
+    final initialization = _playbackStart.loadSource(autoFullScreenFlag: !isTv);
     if (directPlayback) {
       initialization.then((_) {
         if (mounted &&
@@ -350,39 +435,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     plPlayerController!.play();
   }
 
-  /// 未开启自动播放时触发播放
-  Future<void>? handlePlay() {
-    if (!videoDetailController.isFileSource) {
-      if (videoDetailController.isQuerying) {
-        if (kDebugMode) debugPrint('handlePlay: querying');
-        return null;
-      }
-      if (videoDetailController.videoUrl == null ||
-          videoDetailController.audioUrl == null) {
-        if (kDebugMode) {
-          debugPrint('handlePlay: videoUrl/audioUrl not initialized');
-        }
-        videoDetailController.queryVideoUrl();
-        return null;
-      }
-    }
-    final plPlayerController = this.plPlayerController =
-        videoDetailController.plPlayerController;
-    videoDetailController.autoPlay = true;
-    plPlayerController
+  void handlePlay() => unawaited(_playbackStart.start());
+
+  void _attachPlayer() {
+    plPlayerController = videoDetailController.plPlayerController
       ..addStatusLister(playerListener)
       ..addPositionListener(positionListener);
-    if (plPlayerController.preInitPlayer) {
-      if (plPlayerController.autoEnterFullScreen) {
-        plPlayerController.triggerFullScreen();
-      }
-      return plPlayerController.play();
-    } else {
-      return videoDetailController.playerInit(
-        autoplay: true,
-        autoFullScreenFlag: true,
-      );
-    }
   }
 
   @override
@@ -780,27 +838,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           bottom: -1,
           child: GestureDetector(
             onTap: () {
-              if (!videoDetailController.isFileSource) {
-                if (videoDetailController.isQuerying) {
-                  if (kDebugMode) {
-                    debugPrint('handlePlay: querying');
-                  }
-                  return;
-                }
-                if (videoDetailController.videoUrl == null ||
-                    videoDetailController.audioUrl == null) {
-                  if (kDebugMode) {
-                    debugPrint('handlePlay: videoUrl/audioUrl not initialized');
-                  }
-                  videoDetailController.queryVideoUrl();
-                  return;
-                }
-              }
-              if (plPlayerController == null ||
-                  videoDetailController.playedTime == null) {
-                handlePlay();
+              if (!_playbackStart.canToggle()) return;
+              final player = videoDetailController.plPlayerController;
+              if (videoDetailController.playedTime == null) {
+                unawaited(player.play());
               } else {
-                plPlayerController!.onDoubleTapCenter();
+                unawaited(player.onDoubleTapCenter());
               }
             },
             behavior: .opaque,
@@ -910,13 +953,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     );
   });
 
-  Widget _tvPlayer(double width, double height) {
-    final player = videoPlayer(width: width, height: height);
-    if (!videoDetailController.plPlayerController.keyboardControl) {
-      return Focus(focusNode: tvPlayerFocusNode, child: player);
-    }
-    return _withPlayerFocus(player, tvPage: true);
-  }
+  Widget _tvPlayer(double width, double height) =>
+      _withPlayerFocus(videoPlayer(width: width, height: height), tvPage: true);
 
   Widget _tvIntro() {
     if (videoDetailController.isFileSource) {
@@ -1545,15 +1583,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     required double width,
     required double height,
     bool isPipMode = false,
-  }) => popScope(
-    key: videoDetailController.videoPlayerKey,
-    canPop:
-        !isFullScreen &&
-        !videoDetailController.plPlayerController.isDesktopPip &&
-        (videoDetailController.horizontalScreen || isPortrait),
-    onPopInvokedWithResult:
-        videoDetailController.plPlayerController.onPopInvokedWithResult,
-    child: Obx(
+  }) {
+    final playerController = videoDetailController.plPlayerController;
+    final key = videoDetailController.videoPlayerKey;
+    final child = Obx(
       () =>
           !videoDetailController.videoState.value ||
               !videoDetailController.autoPlay ||
@@ -1601,8 +1634,23 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                     )
                   : null,
             ),
-    ),
-  );
+    );
+    final canPop = !isFullScreen && !playerController.isDesktopPip;
+    if (PlatformUtils.isTv) {
+      return flutter.PopScope<Object?>(
+        key: key,
+        canPop: canPop,
+        onPopInvokedWithResult: playerController.onPopInvokedWithResult,
+        child: child,
+      );
+    }
+    return popScope(
+      key: key,
+      canPop: canPop && (videoDetailController.horizontalScreen || isPortrait),
+      onPopInvokedWithResult: playerController.onPopInvokedWithResult,
+      child: child,
+    );
+  }
 
   /// 电视端：遥控器任意有效按键 -> 呼出大号覆盖控制层（4 秒无操作自动隐藏）
   void tvOnActivity() => tvControlsKey.currentState?.show();
@@ -1665,8 +1713,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     } else {
       child = childWhenDisabledAlmostSquare;
     }
-    if (videoDetailController.plPlayerController.keyboardControl &&
-        (!PlatformUtils.isTv || isPipMode)) {
+    if (PlatformUtils.isTv
+        ? isPipMode
+        : videoDetailController.plPlayerController.keyboardControl) {
       child = _withPlayerFocus(child);
     }
     return videoDetailController.plPlayerController.darkVideoPage
@@ -1675,16 +1724,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   }
 
   Widget _withPlayerFocus(Widget child, {bool tvPage = false}) => PlayerFocus(
+    // 全屏切换时同一播放器在详情布局和全屏布局之间移动，保留焦点子树。
+    key: PlatformUtils.isTv ? _tvPlayerFocusKey : null,
     plPlayerController: videoDetailController.plPlayerController,
     introController: introController,
     onSendDanmaku: videoDetailController.showShootDanmakuSheet,
-    canPlay: () {
-      if (videoDetailController.autoPlay) {
-        return true;
-      }
-      handlePlay();
-      return false;
-    },
+    canPlay: _playbackStart.canToggle,
     onSkipSegment: videoDetailController.onSkipSegment,
     // 电视端：播放器吃掉按键后呼出大号控制层；菜单键切换控制层并移交焦点
     onActivity: PlatformUtils.isTv ? tvOnActivity : null,

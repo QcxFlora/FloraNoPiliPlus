@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
+import 'package:PiliPlus/pages/video/widgets/player_focus.dart' show isPlayerBackKey;
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
@@ -21,7 +21,7 @@ import 'package:material_ui/material_ui.dart';
 /// - 中心焦点左右：实际调用 `onBackward` / `onForward` 调整进度，上下进顶/底区；
 /// - 顶区 ArrowDown 回中心，底区 ArrowUp 回中心；区内左右移动；
 /// - 所有方向键 / OK 都由本层消费，不会漏给祖先 PlayerFocus；
-/// - 菜单键 / Back 收起并把焦点还给呼出前的节点。
+/// - 菜单键收起并把焦点还给呼出前的节点。Back 在全屏时同时退出全屏。
 ///
 /// 真实焦点由每个按钮自己的 [FocusNode] 承载，绝不用假的下标模拟选中态。
 /// 视觉按 Rhine 规范：直角、1px 细线、不透明主题面板、小图标 + 中文横排；
@@ -34,11 +34,6 @@ class TvPlayerControls extends StatefulWidget {
     this.onEpisodes,
     this.onQuality,
     this.onDanmakuSettings,
-    this.debugOnBackward,
-    this.debugOnForward,
-    this.debugOnTogglePlay,
-    this.debugOnToggleFullScreen,
-    this.debugStatusListenable,
   });
 
   final PlPlayerController controller;
@@ -52,27 +47,6 @@ class TvPlayerControls extends StatefulWidget {
   /// 弹幕设置：由视频页接到原真实入口
   /// `(headerCtrKey.currentState as HeaderControlState?)?.showSetDanmaku()`。
   final VoidCallback? onDanmakuSettings;
-
-  /// 仅测试替身：不传时一律调用 [controller] 的真实方法。
-  @visibleForTesting
-  final ValueChanged<Duration>? debugOnBackward;
-
-  @visibleForTesting
-  final ValueChanged<Duration>? debugOnForward;
-
-  @visibleForTesting
-  final VoidCallback? debugOnTogglePlay;
-
-  @visibleForTesting
-  final ValueChanged<bool>? debugOnToggleFullScreen;
-
-  /// 仅测试替身：可控的播放状态源。
-  ///
-  /// 不传时观察 [controller] 的真实 status listener（媒体 `.paused` /
-  /// `.playing` 事件）。传了就不再注册 controller listener，测试可以在
-  /// 不接触真实媒体硬件的情况下驱动 paused/playing 转换。
-  @visibleForTesting
-  final ValueListenable<PlayerStatus>? debugStatusListenable;
 
   @override
   State<TvPlayerControls> createState() => TvPlayerControlsState();
@@ -98,8 +72,9 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     debugLabel: 'tvPlayerControlsCenter',
     canRequestFocus: false,
   );
+  // Bottom order: episodes, quality, enter fullscreen (when windowed).
   final List<FocusNode> _bottomFocus = List<FocusNode>.generate(
-    5,
+    3,
     (i) => FocusNode(
       debugLabel: 'tvPlayerControlsBottom$i',
       canRequestFocus: false,
@@ -121,14 +96,16 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   /// 暂停事件，避免面板/菜单收起后因状态刷新反复抢焦点。
   PlayerStatus? _lastStatus;
 
-  ValueListenable<PlayerStatus>? _attachedStatusListenable;
   PlPlayerController? _attachedStatusController;
   StreamSubscription<bool>? _fullScreenSub;
   StreamSubscription<bool>? _controlsLockSub;
   StreamSubscription<DataStatus>? _dataStatusSub;
 
-  PlayerStatus get _status =>
-      widget.debugStatusListenable?.value ?? widget.controller.playerStatus;
+  bool get _isFullScreen => widget.controller.isFullScreen.value;
+
+  int get _bottomCount => _bottomFocus.length - (_isFullScreen ? 1 : 0);
+
+  PlayerStatus get _status => widget.controller.playerStatus;
 
   @override
   void initState() {
@@ -151,8 +128,7 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   @override
   void didUpdateWidget(TvPlayerControls oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller ||
-        oldWidget.debugStatusListenable != widget.debugStatusListenable) {
+    if (oldWidget.controller != widget.controller) {
       _unbindPlayerState();
       _bindPlayerState();
     }
@@ -173,18 +149,10 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     super.dispose();
   }
 
-  /// 观察真实播放状态：controller 的 status listener + isFullScreen /
-  /// controlsLock。Teardown、换 controller、换测试状态源都必须解绑。
   void _bindPlayerState() {
     _lastStatus = _status;
-    final statusListenable = widget.debugStatusListenable;
-    if (statusListenable != null) {
-      _attachedStatusListenable = statusListenable;
-      statusListenable.addListener(_onStatusSourceChanged);
-    } else {
-      _attachedStatusController = widget.controller;
-      widget.controller.addStatusLister(_onControllerStatusChanged);
-    }
+    _attachedStatusController = widget.controller;
+    widget.controller.addStatusLister(_handleStatus);
     _fullScreenSub = widget.controller.isFullScreen.listen(
       (_) => _onFullScreenChanged(),
     );
@@ -199,9 +167,7 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   }
 
   void _unbindPlayerState() {
-    _attachedStatusListenable?.removeListener(_onStatusSourceChanged);
-    _attachedStatusListenable = null;
-    _attachedStatusController?.removeStatusLister(_onControllerStatusChanged);
+    _attachedStatusController?.removeStatusLister(_handleStatus);
     _attachedStatusController = null;
     _fullScreenSub?.cancel();
     _fullScreenSub = null;
@@ -216,13 +182,9 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     if (controller == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !identical(_attachedStatusController, controller)) return;
-      controller.addStatusLister(_onControllerStatusChanged);
+      controller.addStatusLister(_handleStatus);
     });
   }
-
-  void _onStatusSourceChanged() => _handleStatus(_status);
-
-  void _onControllerStatusChanged(PlayerStatus status) => _handleStatus(status);
 
   void _handleStatus(PlayerStatus status) {
     if (!mounted) return;
@@ -240,13 +202,17 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
 
   void _onFullScreenChanged() {
     if (!mounted) return;
-    if (!widget.controller.isFullScreen.value) {
-      // 退出全屏后布局会 reparent；把覆盖层收起并回焦播放器，避免留下
-      // 一个没有焦点的全屏覆盖层。
-      if (_visible) _collapse();
-    } else if (_visible) {
+    if (!_isFullScreen && _visible) {
+      _collapse();
+      return;
+    }
+    if (_isFullScreen && _visible) {
+      if (_bottomFocus.last.hasFocus) _requestFocus(_centerFocus);
+      _lastBottomIndex = _lastBottomIndex.clamp(0, _bottomCount - 1);
+      _setFocusable(true);
       _restartTimers();
     }
+    setState(() {});
   }
 
   void _onControlsLockChanged() {
@@ -354,8 +320,8 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   void _setFocusable(bool value) {
     _danmakuFocus.canRequestFocus = value;
     _centerFocus.canRequestFocus = value;
-    for (final node in _bottomFocus) {
-      node.canRequestFocus = value;
+    for (var i = 0; i < _bottomFocus.length; i++) {
+      _bottomFocus[i].canRequestFocus = value && i < _bottomCount;
     }
   }
 
@@ -457,10 +423,11 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
       if (isDown) _collapse();
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.escape ||
-        key == LogicalKeyboardKey.goBack ||
-        key == LogicalKeyboardKey.browserBack) {
-      if (isDown) _collapse();
+    if (isPlayerBackKey(key)) {
+      if (isDown) {
+        _collapse();
+        widget.controller.exitFullScreenOnBack();
+      }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.mediaPlayPause) {
@@ -512,11 +479,10 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
         // 顶区当前只有一个动作，保持在顶区，不让按键漏给 PlayerFocus。
         _requestFocus(_danmakuFocus);
       case _TvZone.bottom:
-        final length = _bottomFocus.length;
+        final length = _bottomCount;
         var index = _bottomFocus.indexWhere((node) => node.hasFocus);
-        if (index < 0) index = _lastBottomIndex;
-        var next = (index + delta) % length;
-        if (next < 0) next += length;
+        if (index < 0 || index >= length) index = _lastBottomIndex.clamp(0, length - 1);
+        final next = (index + delta) % length;
         _lastBottomIndex = next;
         _requestFocus(_bottomFocus[next]);
     }
@@ -537,7 +503,7 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   void _handleDown(_TvZone zone) {
     switch (zone) {
       case _TvZone.center:
-        final index = _lastBottomIndex.clamp(0, _bottomFocus.length - 1);
+        final index = _lastBottomIndex.clamp(0, _bottomCount - 1);
         _requestFocus(_bottomFocus[index]);
       case _TvZone.top:
         _requestFocus(_centerFocus);
@@ -570,23 +536,18 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
       _forwardSeekCooldown = Timer(_seekCooldown, () {
         _forwardSeekCooldown = null;
       });
-      (widget.debugOnForward ?? ctr.onForward)(_seekStep);
+      ctr.onForward(_seekStep);
     } else {
       if (_backSeekCooldown != null) return;
       _backSeekCooldown = Timer(_seekCooldown, () {
         _backSeekCooldown = null;
       });
-      (widget.debugOnBackward ?? ctr.onBackward)(_seekStep);
+      ctr.onBackward(_seekStep);
     }
   }
 
   void _togglePlayPause() {
-    final debugToggle = widget.debugOnTogglePlay;
-    if (debugToggle != null) {
-      debugToggle();
-    } else {
-      unawaited(widget.controller.onDoubleTapCenter());
-    }
+    unawaited(widget.controller.onDoubleTapCenter());
     if (mounted) setState(() {});
   }
 
@@ -639,20 +600,7 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
 
   List<_TvAction> _buildBottomActions() {
     final ctr = widget.controller;
-    final isFullScreen = ctr.isFullScreen.value;
     return <_TvAction>[
-      _TvAction(
-        id: 'backward',
-        icon: Icons.replay_10_rounded,
-        label: '后退10秒',
-        onTap: () => _seekBy(forward: false),
-      ),
-      _TvAction(
-        id: 'forward',
-        icon: Icons.forward_10_rounded,
-        label: '前进10秒',
-        onTap: () => _seekBy(forward: true),
-      ),
       _TvAction(
         id: 'episodes',
         icon: Icons.video_library_rounded,
@@ -674,21 +622,13 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
           widget.onQuality?.call();
         },
       ),
-      _TvAction(
-        id: 'fullscreen',
-        icon: isFullScreen
-            ? Icons.fullscreen_exit_rounded
-            : Icons.fullscreen_rounded,
-        label: isFullScreen ? '退出全屏' : '全屏',
-        onTap: () {
-          final debugToggle = widget.debugOnToggleFullScreen;
-          if (debugToggle != null) {
-            debugToggle(!isFullScreen);
-          } else {
-            unawaited(ctr.triggerFullScreen(status: !isFullScreen));
-          }
-        },
-      ),
+      if (!_isFullScreen)
+        _TvAction(
+          id: 'fullscreen',
+          icon: Icons.fullscreen_rounded,
+          label: '全屏',
+          onTap: () => unawaited(ctr.triggerFullScreen()),
+        ),
     ];
   }
 

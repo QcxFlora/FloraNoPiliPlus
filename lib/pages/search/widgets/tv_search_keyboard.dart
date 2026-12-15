@@ -17,9 +17,10 @@ import 'package:material_ui/material_ui.dart';
 /// * 每个网格单元由同一个 `_TvUniformGrid` 用固定宽高生成，所有按键矩形
 ///   等大、按列对齐（最后一行不会拉伸）。
 /// * 拼音模式只做“声母 + 韵母合法音节”组合并维护 composition；汉字候选
-///   来自当前搜索接口返回的搜索建议（由调用方传入）和一份明确标注为
-///   “内置常用词候选（非完整词库）”的小型本地表。没有候选时保留拼音
-///   原文，按现有 submit 提交，不假装具备完整中文转换能力。
+///   来自随应用打包的离线单字/多字词典（assets/dict/，加载前不阻塞输入）
+///   和当前搜索接口返回的在线搜索建议（由调用方传入）。本地候选按词频
+///   排序并支持分页展开，不依赖在线建议也能选字；两者都没有命中时保留
+///   拼音原文，按现有 submit 提交，不声称具备完整中文转换能力。
 class TvSearchKeyboard extends StatefulWidget {
   const TvSearchKeyboard({
     super.key,
@@ -65,6 +66,7 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
   static const double _cellHeight = FloraTokens.buttonHeight;
   static const double _spacing = FloraTokens.sp1;
   static const int _columns = 10;
+  static const int _localPageSize = 8;
 
   static const String _modeSwitchKeyId = 'tv-ime-mode-switch';
 
@@ -77,6 +79,8 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
   /// 「无声母」，拼写时必须原样调用 [TvPinyinIme.spell] 的 null 入口。
   String? _pendingInitial;
   bool _finalStep = false;
+  int _localPage = 0;
+  TvPinyinDictionary? _dictionary;
   String? _feedback;
   int _compositionStart = 0;
   int _compositionLength = 0;
@@ -91,6 +95,20 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     super.initState();
     _lastControllerText = widget.controller.text;
     widget.controller.addListener(_handleControllerChanged);
+    _dictionary = TvPinyinIme.loadedDictionary;
+    if (_dictionary == null) {
+      _loadDictionary();
+    }
+  }
+
+  Future<void> _loadDictionary() async {
+    try {
+      final dictionary = await TvPinyinIme.loadDictionary();
+      if (!mounted) return;
+      setState(() => _dictionary = dictionary);
+    } catch (_) {
+      // 资产缺失或损坏时保持拼音原文提交，在线建议仍可用。
+    }
   }
 
   @override
@@ -111,6 +129,7 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     _syllables.clear();
     _pendingInitial = null;
     _finalStep = false;
+    _localPage = 0;
     _feedback = null;
     _compositionStart = 0;
     _compositionLength = 0;
@@ -185,6 +204,7 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
       _compositionLength = 0;
     }
     _syllables.add(syllable);
+    _localPage = 0;
     _replaceCompositionInController(_syllables.join());
   }
 
@@ -251,6 +271,7 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     if (_mode == TvSearchKeyboardMode.pinyin && _syllables.isNotEmpty) {
       setState(() {
         _syllables.removeLast();
+        _localPage = 0;
         _feedback = null;
         if (_syllables.isEmpty) {
           _replaceCompositionInController('');
@@ -360,6 +381,27 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     _focusPreferredKey();
   }
 
+  void _changeLocalPage(int delta) {
+    final composition = _syllables.join();
+    final dictionary = _dictionary;
+    if (dictionary == null || composition.isEmpty) return;
+    final total = dictionary.candidateCount(composition);
+    final pageCount = (total + _localPageSize - 1) ~/ _localPageSize;
+    if (pageCount <= 1) return;
+    final next = (_localPage + delta).clamp(0, pageCount - 1);
+    if (next == _localPage) return;
+    setState(() => _localPage = next);
+    final String target;
+    if (delta > 0) {
+      target = next + 1 < pageCount
+          ? 'candidate-local-next'
+          : 'candidate-local-prev';
+    } else {
+      target = next > 0 ? 'candidate-local-prev' : 'candidate-local-0';
+    }
+    _focusKeyAfterFrame(target);
+  }
+
   void _focusPreferredKey() {
     _focusKeyAfterFrame(_preferredKeyId);
   }
@@ -419,7 +461,7 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     return result;
   }
 
-  /// 候选分区（在线搜索建议 / 内置常用词）各自是独立 Wrap。
+  /// 候选分区（在线搜索建议 / 离线词典候选）各自是独立 Wrap。
   /// 默认方向键导航会被全宽「键盘切换」抢走向上的焦点，导致从本地候选
   /// 无法回到上方在线建议；这里在候选区内显式跨分区移焦。
   KeyEventResult _onCandidateKeyEvent(FocusNode node, KeyEvent event) {
@@ -428,11 +470,9 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     final label = current?.debugLabel;
     if (label == null) return KeyEventResult.ignored;
     final targetPrefix = switch (event.logicalKey) {
-      LogicalKeyboardKey.arrowUp
-          when label.startsWith('candidate-local-') =>
+      LogicalKeyboardKey.arrowUp when label.startsWith('candidate-local-') =>
         'candidate-remote-',
-      LogicalKeyboardKey.arrowDown
-          when label.startsWith('candidate-remote-') =>
+      LogicalKeyboardKey.arrowDown when label.startsWith('candidate-remote-') =>
         'candidate-local-',
       _ => null,
     };
@@ -489,51 +529,53 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
           ),
         },
         child: Shortcuts(
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.select, includeRepeats: false):
-              ActivateIntent(),
-          SingleActivator(
-            LogicalKeyboardKey.gameButtonA,
-            includeRepeats: false,
-          ): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
-              ActivateIntent(),
-          SingleActivator(
-            LogicalKeyboardKey.numpadEnter,
-            includeRepeats: false,
-          ): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.backspace, includeRepeats: false):
-              _TvImeBackspaceIntent(),
-        },
-        child: FocusTraversalGroup(
-          policy: ReadingOrderTraversalPolicy(),
-          child: Material(
-            color: FloraTokens.panel(colors),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(FloraTokens.radiusTiny),
-              side: BorderSide(
-                color: FloraTokens.line(colors),
-                width: FloraTokens.hairline,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.select, includeRepeats: false):
+                ActivateIntent(),
+            SingleActivator(
+              LogicalKeyboardKey.gameButtonA,
+              includeRepeats: false,
+            ): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
+                ActivateIntent(),
+            SingleActivator(
+              LogicalKeyboardKey.numpadEnter,
+              includeRepeats: false,
+            ): ActivateIntent(),
+            SingleActivator(
+              LogicalKeyboardKey.backspace,
+              includeRepeats: false,
+            ): _TvImeBackspaceIntent(),
+          },
+          child: FocusTraversalGroup(
+            policy: ReadingOrderTraversalPolicy(),
+            child: Material(
+              color: FloraTokens.panel(colors),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(FloraTokens.radiusTiny),
+                side: BorderSide(
+                  color: FloraTokens.line(colors),
+                  width: FloraTokens.hairline,
+                ),
               ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                FloraTokens.sp2,
-                FloraTokens.sp2,
-                FloraTokens.sp2,
-                FloraTokens.sp3,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children,
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  FloraTokens.sp2,
+                  FloraTokens.sp2,
+                  FloraTokens.sp2,
+                  FloraTokens.sp3,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
     );
   }
 
@@ -606,13 +648,37 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
   List<Widget> _buildPinyinArea(ColorScheme colors) {
     final composition = _syllables.join();
     final remote = _visibleRemoteCandidates();
-    final local = TvPinyinIme.candidates(
-      composition,
-      limit: 10,
-    ).where((item) => !remote.contains(item)).take(8).toList();
+    final dictionary = _dictionary;
+    var localTotal = 0;
+    var localPageCount = 0;
+    var localPage = 0;
+    var local = const <String>[];
+    if (dictionary != null && composition.isNotEmpty) {
+      localTotal = dictionary.candidateCount(composition);
+      if (localTotal > 0) {
+        localPageCount = (localTotal + _localPageSize - 1) ~/ _localPageSize;
+        localPage = _localPage.clamp(0, localPageCount - 1);
+        local = dictionary
+            .candidates(
+              composition,
+              limit: _localPageSize,
+              offset: localPage * _localPageSize,
+            )
+            .where((item) => !remote.contains(item))
+            .toList();
+      }
+    }
 
     return <Widget>[
-      _buildCompositionPanel(colors, composition, remote, local),
+      _buildCompositionPanel(
+        colors,
+        composition,
+        remote,
+        local,
+        localPage: localPage,
+        localPageCount: localPageCount,
+        localTotal: localTotal,
+      ),
       const SizedBox(height: FloraTokens.sp2),
       if (!_finalStep) ...<Widget>[
         _sectionLabel('声母', colors),
@@ -669,8 +735,11 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     ColorScheme colors,
     String composition,
     List<String> remote,
-    List<String> local,
-  ) {
+    List<String> local, {
+    required int localPage,
+    required int localPageCount,
+    required int localTotal,
+  }) {
     final pendingLabel = _finalStep ? (_pendingInitial ?? '无声母') : null;
     final hasAny = composition.isNotEmpty || pendingLabel != null;
     final display =
@@ -696,7 +765,7 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Text(
-            hasAny ? display : '先选声母，再选韵母；ü 键用 v 码，ueng 仅无声母可拼',
+            hasAny ? display : '先选声母，再选韵母；ü 键用 v 码',
             key: const ValueKey('tv-ime-composition-text'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -729,10 +798,13 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
               ),
             if (local.isNotEmpty)
               _buildCandidateSection(
-                title: '内置常用词候选（非完整词库）',
+                title: '离线词典候选（非完整词库）',
                 candidates: local,
                 remote: false,
                 colors: colors,
+                pageIndex: localPage,
+                pageCount: localPageCount,
+                totalCount: localTotal,
               ),
             if (remote.isEmpty && local.isEmpty)
               Padding(
@@ -756,6 +828,9 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     required List<String> candidates,
     required bool remote,
     required ColorScheme colors,
+    int pageIndex = 0,
+    int pageCount = 0,
+    int totalCount = 0,
   }) {
     final group = remote ? 'remote' : 'local';
     return Padding(
@@ -794,6 +869,40 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
                 ),
             ],
           ),
+          if (!remote && pageCount > 1) ...<Widget>[
+            const SizedBox(height: FloraTokens.sp1),
+            Wrap(
+              spacing: FloraTokens.sp1,
+              runSpacing: FloraTokens.sp1,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                if (pageIndex > 0)
+                  _TvImeCandidateChip(
+                    keyId: 'tv-ime-candidate-local-prev',
+                    label: '上一页',
+                    colors: colors,
+                    focusNode: _nodeFor('candidate-local-prev'),
+                    onTap: () => _changeLocalPage(-1),
+                  ),
+                Text(
+                  '第 ${pageIndex + 1}/$pageCount 页 · 共 $totalCount 个',
+                  key: const ValueKey<String>('tv-ime-local-page'),
+                  style: TextStyle(
+                    fontSize: FloraTokens.fontMicro,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                if (pageIndex + 1 < pageCount)
+                  _TvImeCandidateChip(
+                    keyId: 'tv-ime-candidate-local-next',
+                    label: '下一页',
+                    colors: colors,
+                    focusNode: _nodeFor('candidate-local-next'),
+                    onTap: () => _changeLocalPage(1),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );

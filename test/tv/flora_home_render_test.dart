@@ -4,13 +4,17 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
+import 'package:PiliPlus/common/widgets/main_layout.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_account_avatar.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_browse_flow.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_focus_indicator.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_v.dart';
 import 'package:PiliPlus/main.dart';
 import 'package:PiliPlus/models/model_rec_video_item.dart';
+import 'package:PiliPlus/pages/main/tv_browse_memory.dart';
 import 'package:PiliPlus/utils/oh_font.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -25,10 +29,10 @@ import 'package:material_ui/material_ui.dart';
 
 /// 电视首页生产组件的本地渲染截图。
 ///
-/// 只在这里组合**真实生产组件**：`TvBrowseRail` / `TvBrowseBar` /
-/// `TvBrowsePane`、`FloraSectionLabel`、以及推荐页真正使用的 `VideoCardV`。
-/// 首页控制器依赖 GetX、网络和真实 session，这里不伪造会话，只用定值数据
-/// 和本地封面文件复现推荐页的网格排版（六列、标题 + 时长、没有「换一换」）。
+/// 使用生产 `MainLayout`、`TvBrowseRail` / `TvBrowseBar` / `TvBrowsePane`，
+/// 暗/亮两张图均截在一级菜单层，展示账号入口、二级栏和推荐内容预览。
+/// 首页控制器依赖 GetX、网络和真实 session。推荐网格用固定数据、本地封面
+/// 和生产 `VideoCardV` 离线呈现（六列、标题 + 时长、没有「换一换」）。
 ///
 /// 默认跳过；设置 `--dart-define=flora.renderDir=<目录>` 后输出
 /// `01_home.png`，并额外输出浅色版 `05_home_light.png`。
@@ -166,16 +170,23 @@ const List<int> _daysAgo = [
   5,
 ];
 
-/// 首页左栏。顺序和图标对齐 `MainController.tvSections` 里的真实栏目。
+/// 默认 TV 栏目顺序与 `HomeController.setTabConfig`、`MainApp._tvRail` 一致。
 const List<(String, String, IconData)> _railDestinations = [
-  ('live', '直播', Icons.live_tv),
   ('rcmd', '推荐', Icons.grid_view_outlined),
   ('hot', '热门', Icons.trending_up),
   ('rank', '分区', Icons.apps),
   ('bangumi', '番剧', Icons.animation),
   ('cinema', '影视', Icons.movie_outlined),
-  ('dynamics', '动态', Icons.dynamic_feed),
-  ('fav', '收藏', Icons.bookmark_border),
+  ('live', '直播', Icons.live_tv),
+  ('dynamics', '动态', CustomIcons.motion_photos_on_outlined),
+];
+
+const List<(String, String, IconData)> _accountDestinations = [
+  (TvBrowseMemory.history, '观看记录', Icons.history),
+  (TvBrowseMemory.subscriptions, '个人订阅', Icons.subscriptions_outlined),
+  (TvBrowseMemory.later, '稍后再看', Icons.watch_later_outlined),
+  (TvBrowseMemory.favorites, '收藏', Icons.bookmark_border),
+  ('settings', '设置', Icons.settings_outlined),
 ];
 
 /// 推荐页顶栏的真实分类（`TvRecommendations` 的 `_categories`）。
@@ -262,7 +273,10 @@ Future<void> main() async {
     CachedNetworkImageProvider.defaultCacheManager = _CoverCacheManager(covers);
   }
 
-  Future<void> pumpHome(WidgetTester tester, {required bool dark}) async {
+  Future<TvBrowseFlow> pumpHome(
+    WidgetTester tester, {
+    required bool dark,
+  }) async {
     tester.view.physicalSize = const Size(
       _logicalWidth * _renderDpr,
       _logicalHeight * _renderDpr,
@@ -270,6 +284,8 @@ Future<void> main() async {
     tester.view.devicePixelRatio = _renderDpr.toDouble();
     addTearDown(tester.view.reset);
 
+    final flow = TvBrowseFlow(collapseMenus: true);
+    addTearDown(flow.dispose);
     await tester.pumpWidget(
       MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -277,37 +293,34 @@ Future<void> main() async {
         home: RepaintBoundary(
           key: _captureKey,
           child: TvFocusIndicator(
-            child: Scaffold(
-              body: TvBrowseScope(
-                onSearch: () {},
-                child: Row(
-                  children: [
-                    TvBrowseRail(
-                      destinations: [
-                        for (final (id, label, icon) in _railDestinations)
-                          TvRailDestination(
-                            id: id,
-                            label: label,
-                            icon: Icon(icon),
-                          ),
-                      ],
-                      selectedId: 'rcmd',
-                      onSelected: (_) {},
-                      account: const TvAccountAvatar(),
-                      accountSelected: false,
-                      onAccount: () {},
-                    ),
-                    Expanded(
-                      child: TvBrowsePane(
-                        header: TvBrowseBar(
-                          tabs: _tabs,
-                          selectedIndex: 0,
-                          onSelected: (_) {},
-                        ),
-                        child: _homeContent(_videoItems),
-                      ),
-                    ),
+            child: Material(
+              child: MainLayout(
+                sideBar: TvBrowseRail(
+                  flow: flow,
+                  destinations: [
+                    for (final (id, label, icon) in _railDestinations)
+                      TvRailDestination(id: id, label: label, icon: Icon(icon)),
                   ],
+                  selectedId: 'rcmd',
+                  onSelected: (id) {
+                    if (id == 'rcmd') flow.moveTo(TvBrowseLevel.header);
+                  },
+                  account: const TvAccountAvatar(),
+                  accountLabel: '扫码登录',
+                  onAccount: () {},
+                  accountDestinations: [
+                    for (final (id, label, icon) in _accountDestinations)
+                      TvRailDestination(id: id, label: label, icon: Icon(icon)),
+                  ],
+                ),
+                bottomNav: null,
+                body: TvBrowseScope(
+                  flow: flow,
+                  onSearch: () {},
+                  child: TvBrowsePane(
+                    header: const TvBrowseBar(tabs: _tabs),
+                    child: _homeContent(_videoItems),
+                  ),
                 ),
               ),
             ),
@@ -315,18 +328,23 @@ Future<void> main() async {
         ),
       ),
     );
+    flow.moveTo(TvBrowseLevel.rail);
     await tester.pumpAndSettle();
 
     // 图片解码在真实事件循环里完成，而 cached_network_image 的 async* 续体
     // 落在测试的 FakeAsync zone 中；只在 runAsync 里等待不会 flush 这些微任务。
     // 交替让真实事件循环推进解码、再 pump 刷新续体和帧，直到 18 张封面都
     // 替换掉 loading 占位图。
-    bool coversLoaded() => find.byWidgetPredicate(
-      (widget) =>
-          widget is Image &&
-          widget.image is AssetImage &&
-          (widget.image as AssetImage).assetName == 'assets/images/loading.png',
-    ).evaluate().isEmpty;
+    bool coversLoaded() => find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is Image &&
+              widget.image is AssetImage &&
+              (widget.image as AssetImage).assetName ==
+                  'assets/images/loading.png',
+        )
+        .evaluate()
+        .isEmpty;
     for (var attempt = 0; attempt < 40; attempt++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -340,6 +358,7 @@ Future<void> main() async {
       isTrue,
       reason: '首页 18 张本地封面应已解码并替换占位图，实际仍有占位图',
     );
+    return flow;
   }
 
   Future<void> capture(WidgetTester tester, String fileName) async {
@@ -373,11 +392,11 @@ Future<void> main() async {
     expect(file.lengthSync(), greaterThan(0));
   }
 
-  testWidgets('首页暗色：左栏选中 + 卡片焦点、六列、标题时长、无换一换', (tester) async {
+  testWidgets('首页暗色：一级菜单、二级栏和六列推荐预览', (tester) async {
     covers = await ensureCovers(tester);
     useLocalCovers(covers);
 
-    await pumpHome(tester, dark: true);
+    final flow = await pumpHome(tester, dark: true);
 
     expect(find.byType(TvBrowseRail), findsOneWidget);
     expect(find.byType(TvBrowseBar), findsOneWidget);
@@ -389,11 +408,11 @@ Future<void> main() async {
     expect(find.text('03:00'), findsOneWidget);
 
     _expectSixColumns(tester);
-    _expectRailSelected(tester);
-    await _focusCard(tester, 1);
-    expect(_focusInsideCard(tester, 1), isTrue);
-
+    _expectRailOverview(tester);
     await capture(tester, '01_home.png');
+
+    // 截图停在一级菜单，另外验证继续浏览时两个菜单会依次收起。
+    await _expectMenusCollapse(tester, flow);
 
     // 卸载最后一帧，释放封面图片/解码资源，避免 Windows 上临时目录句柄
     // 一直活到进程退出（tearDownAll 删除临时目录时不能吞掉清理错误）。
@@ -401,16 +420,13 @@ Future<void> main() async {
     await tester.pump();
   });
 
-  testWidgets('首页浅色：同一套生产组件与焦点', (tester) async {
+  testWidgets('首页浅色：一级菜单、二级栏和六列推荐预览', (tester) async {
     covers = await ensureCovers(tester);
     useLocalCovers(covers);
 
     await pumpHome(tester, dark: false);
     _expectSixColumns(tester);
-    _expectRailSelected(tester);
-    await _focusCard(tester, 1);
-    expect(_focusInsideCard(tester, 1), isTrue);
-
+    _expectRailOverview(tester);
     await capture(tester, '05_home_light.png');
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -443,6 +459,9 @@ Future<void> _loadFonts() async {
       .load();
   // Roboto 兜底：Material Typography 的默认族，兜住没走主题字体的 Text
   await (FontLoader('Roboto')..addFont(Future.value(regular))).load();
+  await (FontLoader(
+    'custom_icon',
+  )..addFont(_bundledFont('assets/fonts/custom_icon.ttf'))).load();
 
   final iconFont = _findMaterialIconFont();
   if (iconFont == null) {
@@ -761,20 +780,83 @@ void _expectSixColumns(WidgetTester tester) {
   expect(nextRow.top, greaterThan(rects.first.bottom));
 }
 
-void _expectRailSelected(WidgetTester tester) {
-  final selected = find.byWidgetPredicate(
-    (widget) =>
-        widget is Semantics &&
-        widget.properties.selected == true &&
-        widget.properties.label == '推荐',
+final _recommendationRail = find.byKey(const ValueKey<Object>('rcmd'));
+final _recommendationTab = find.byKey(const ValueKey((0, '推荐')));
+
+void _expectRailOverview(WidgetTester tester) {
+  final selected = find.descendant(
+    of: _recommendationRail,
+    matching: find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          widget.properties.selected == true &&
+          widget.properties.label == '推荐',
+    ),
   );
   expect(selected, findsOneWidget);
+  expect(_focusInside(tester, _recommendationRail), isTrue);
+  expect(_recommendationTab, findsOneWidget);
+  expect(find.byKey(const ValueKey('tv-search')), findsOneWidget);
+  expect(find.text('我的'), findsNothing);
+
+  final avatar = find.byKey(const ValueKey('tv-account'));
+  expect(avatar, findsOneWidget);
+  expect(
+    tester.getRect(avatar).top,
+    greaterThan(
+      tester.getRect(find.byKey(const ValueKey<Object>('dynamics'))).bottom,
+    ),
+  );
+  var previousBottom = tester.getRect(avatar).bottom;
+  for (final (id, label, _) in _accountDestinations) {
+    final entry = find.byKey(ValueKey<Object>(id));
+    expect(
+      find.descendant(of: entry, matching: find.text(label)),
+      findsOneWidget,
+    );
+    final rect = tester.getRect(entry);
+    expect(rect.top, greaterThanOrEqualTo(previousBottom));
+    previousBottom = rect.bottom;
+  }
+  expect(previousBottom, lessThan(_logicalHeight));
 }
 
-bool _focusInsideCard(WidgetTester tester, int index) {
+Future<void> _expectMenusCollapse(
+  WidgetTester tester,
+  TvBrowseFlow flow,
+) async {
+  final card = find.byType(VideoCardV).first;
+  final overviewRect = tester.getRect(card);
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.pumpAndSettle();
+  expect(flow.level, TvBrowseLevel.header);
+  expect(_recommendationRail, findsNothing);
+  expect(_focusInside(tester, _recommendationTab), isTrue);
+  final headerRect = tester.getRect(card);
+  expect(overviewRect.left - headerRect.left, closeTo(TvBrowseRail.width, 0.5));
+
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.pumpAndSettle();
+  expect(flow.level, TvBrowseLevel.content);
+  expect(_recommendationRail, findsNothing);
+  expect(_recommendationTab, findsNothing);
+  expect(
+    headerRect.top - tester.getRect(card).top,
+    closeTo(TvBrowseBar.height, 0.5),
+  );
+
+  expect(flow.back(), isTrue);
+  await tester.pumpAndSettle();
+  expect(_focusInside(tester, _recommendationTab), isTrue);
+  expect(flow.back(), isTrue);
+  await tester.pumpAndSettle();
+  _expectRailOverview(tester);
+}
+
+bool _focusInside(WidgetTester tester, Finder finder) {
   final context = FocusManager.instance.primaryFocus?.context;
   if (context == null) return false;
-  final target = tester.element(find.byType(VideoCardV).at(index));
+  final target = tester.element(finder);
   if (identical(context, target)) return true;
   var inside = false;
   context.visitAncestorElements((ancestor) {
@@ -785,17 +867,4 @@ bool _focusInsideCard(WidgetTester tester, int index) {
     return true;
   });
   return inside;
-}
-
-Future<void> _focusCard(WidgetTester tester, int index) async {
-  for (var step = 0; step < 80; step++) {
-    if (_focusInsideCard(tester, index)) return;
-    final focused = FocusManager.instance.primaryFocus;
-    if (focused == null) {
-      fail('没有可用的焦点，无法展示卡片焦点态');
-    }
-    focused.nextFocus();
-    await tester.pumpAndSettle();
-  }
-  fail('方向遍历没有到达第 $index 张卡片');
 }

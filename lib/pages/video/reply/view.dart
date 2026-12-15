@@ -16,10 +16,11 @@ import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
 import 'package:PiliPlus/pages/video/widgets/tv_video_layout.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 独立的 TV 评论面板复用原列表、排序、分页与回复入口。
+/// 独立的 TV 评论面板复用原列表、排序、分页与楼中楼入口。
 class TvVideoReplyPanel extends StatelessWidget {
   const TvVideoReplyPanel({super.key, required this.child});
 
@@ -162,29 +163,31 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
               Obx(() => _buildBody(controller.loadingState.value)),
             ],
           ),
-          fab: SlideTransition(
-            position: fabAnimation,
-            child: Padding(
-              padding: .only(
-                right: kFloatingActionButtonMargin,
-                bottom: kFloatingActionButtonMargin + padding.bottom,
-              ),
-              child: FloatingActionButton(
-                heroTag: null,
-                onPressed: () {
-                  feedBack();
-                  controller.onReply(
-                    null,
-                    oid: controller.videoCtr.aid,
-                    replyType: controller.replyType,
-                    mentionItem: controller.mentionItem,
-                  );
-                },
-                tooltip: '发表评论',
-                child: const Icon(Icons.reply),
-              ),
-            ),
-          ),
+          fab: PlatformUtils.isTv
+              ? null
+              : SlideTransition(
+                  position: fabAnimation,
+                  child: Padding(
+                    padding: .only(
+                      right: kFloatingActionButtonMargin,
+                      bottom: kFloatingActionButtonMargin + padding.bottom,
+                    ),
+                    child: FloatingActionButton(
+                      heroTag: null,
+                      onPressed: () {
+                        feedBack();
+                        controller.onReply(
+                          null,
+                          oid: controller.videoCtr.aid,
+                          replyType: controller.replyType,
+                          mentionItem: controller.mentionItem,
+                        );
+                      },
+                      tooltip: '发表评论',
+                      child: const Icon(Icons.reply),
+                    ),
+                  ),
+                ),
         ),
       ),
     );
@@ -225,7 +228,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
                   replyItem: item,
                   replyLevel: widget.replyLevel,
                   replyReply: controller.replyReply,
-                  onReply: controller.onReply,
+                  onReply: PlatformUtils.isTv ? null : controller.onReply,
                   onDelete: (item, subIndex) =>
                       controller.onRemove(index, item, subIndex),
                   upMid: controller.upMid,

@@ -12,12 +12,11 @@ import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_browse_flow.dart';
 import 'package:PiliPlus/models/common/home_tab_type.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
-import 'package:PiliPlus/pages/fav/view.dart';
 import 'package:PiliPlus/pages/home/tv_recommendations.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/main/tv_browse_memory.dart';
-import 'package:PiliPlus/pages/mine/view.dart';
+import 'package:PiliPlus/pages/main/tv_account_library.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
@@ -42,13 +41,14 @@ class MainApp extends StatefulWidget {
 class _MainAppState extends PopScopeState<MainApp>
     with RouteAware, RouteAwareMixin, WidgetsBindingObserver {
   final _mainController = Get.put(MainController());
-  final _tvFlow = PlatformUtils.isTv ? TvBrowseFlow() : null;
-
-  /// 「我的」页头齿轮的焦点。它是内容区里唯一带 selected 的 choice，
-  /// 所以从设置路由返回后 TvBrowseFlow 会自己把焦点交回这里。
-  final _mineSettingsFocus = PlatformUtils.isTv
-      ? (TvBrowseChoiceNode()..selected = true)
-      : null;
+  final _tvFlow = PlatformUtils.isTv ? TvBrowseFlow(collapseMenus: true) : null;
+  static const _tvSettingsId = 'settings';
+  static const _accountLibraries = {
+    TvBrowseMemory.history: TvAccountLibraryKind.history,
+    TvBrowseMemory.subscriptions: TvAccountLibraryKind.subscriptions,
+    TvBrowseMemory.later: TvAccountLibraryKind.later,
+    TvBrowseMemory.favorites: TvAccountLibraryKind.favorites,
+  };
 
   late EdgeInsets _padding;
   late ColorScheme _colorScheme;
@@ -136,7 +136,6 @@ class _MainAppState extends PopScopeState<MainApp>
     }
     removeObserverMobile(this);
     PiliScheme.listener?.cancel();
-    _mineSettingsFocus?.dispose();
     _tvFlow?.dispose();
     GStorage.close();
     super.dispose();
@@ -418,30 +417,18 @@ class _MainAppState extends PopScopeState<MainApp>
   };
 
   void _confirmTvSection(String id) {
+    if (id == _tvSettingsId) {
+      Get.toNamed('/setting');
+      return;
+    }
     _mainController.selectTvSection(id);
-    _tvFlow!.moveTo(.header);
-  }
-
-  /// 浏览层 chrome 归 MainApp 独占：一级左栏和每个浏览页的二级选项只在
-  /// [_tvPages] 的 TvBrowseScope 里出现。设置 / 应用主题这类下钻页一律走
-  /// **独立路由**——路由不会继承 TvBrowseScope，所以它们天然没有两级菜单，
-  /// 这里也就不需要任何「按页面 / 路由名隐藏菜单」的条件。
-  ///
-  /// 返回时先让设置路由弹栈，再把浏览层拉回 content，「我的」齿轮重新拿到
-  /// 焦点；rail 的选中栏目、各栏分类（TvBrowseMemory / TvBrowseStack 的已访页）
-  /// 都留在当前壳里，不重建、不清空。
-  Future<void> _openTvSettings() async {
-    final flow = _tvFlow;
-    if (flow == null) return;
-    // 入口快照：只有回到同一个栏目、且 MainApp 重新成为当前路由时，才把
-    // 焦点交回齿轮。若设置是被 offAll / 换栈清掉的，不要抢新路由的焦点。
-    final section = _mainController.tvSection.value;
-    await Get.toNamed('/setting', preventDuplicates: false);
-    if (!mounted || section != _mainController.tvSection.value) return;
-    if (ModalRoute.of(context)?.isCurrent != true) return;
-    // 齿轮在「我的」内容区：鼠标从 rail 直接点进来时，原焦点不在齿轮上，
-    // 这里显式回到 content，让 gear（唯一的 selected choice）接管焦点。
-    flow.moveTo(.content);
+    final library = _accountLibraries[id];
+    if (library == TvAccountLibraryKind.subscriptions ||
+        (library != null && !_mainController.accountService.isLogin.value)) {
+      _tvFlow!.moveTo(.content, returnTo: .rail);
+    } else {
+      _tvFlow!.moveTo(.header);
+    }
   }
 
   Widget _tvRail() {
@@ -465,16 +452,39 @@ class _MainAppState extends PopScopeState<MainApp>
             label: NavigationBarType.dynamics.label,
             icon: _buildIcon(type: .dynamics),
           ),
-          const TvRailDestination(
+        ],
+        selectedId: current,
+        account: TvAccountAvatar(face: face),
+        accountLabel: account.isLogin.value ? '个人主页' : '扫码登录',
+        onAccount: main.openTvAccount,
+        accountDestinations: const [
+          TvRailDestination(
+            id: TvBrowseMemory.history,
+            label: '观看记录',
+            icon: Icon(Icons.history),
+          ),
+          TvRailDestination(
+            id: TvBrowseMemory.subscriptions,
+            label: '个人订阅',
+            icon: Icon(Icons.subscriptions_outlined),
+          ),
+          TvRailDestination(
+            id: TvBrowseMemory.later,
+            label: '稍后再看',
+            icon: Icon(Icons.watch_later_outlined),
+          ),
+          TvRailDestination(
             id: TvBrowseMemory.favorites,
             label: '收藏',
             icon: Icon(Icons.bookmark_border),
           ),
+          TvRailDestination(
+            id: _tvSettingsId,
+            label: '设置',
+            icon: Icon(Icons.settings_outlined),
+          ),
         ],
-        selectedId: current,
-        account: TvAccountAvatar(face: face),
-        accountSelected: current == NavigationBarType.mine.name,
-        onAccount: () => _confirmTvSection(NavigationBarType.mine.name),
+        onPreview: (id) => main.previewTvSection(id as String),
         onSelected: (id) => _confirmTvSection(id as String),
       );
     });
@@ -489,14 +499,14 @@ class _MainAppState extends PopScopeState<MainApp>
         for (final tab in main.homeController.tabs)
           tab == .rcmd ? const TvRecommendations() : tab.page,
         NavigationBarType.dynamics.page,
-        _tvFavorites(),
-        TvBrowsePane(
-          header: const TvBrowseBar(title: '我的'),
-          child: MinePage(
-            onOpenSettings: _openTvSettings,
-            focusNode: _mineSettingsFocus,
+        for (final kind in _accountLibraries.values)
+          TvAccountLibrary(
+            key: ValueKey((
+              kind,
+              main.accountService.isLogin.value ? Accounts.main.mid : null,
+            )),
+            kind: kind,
           ),
-        ),
       ];
       return TvBrowseStack(
         index: ids.indexOf(selected),
@@ -517,25 +527,6 @@ class _MainAppState extends PopScopeState<MainApp>
         ],
       );
     });
-  }
-
-  Widget _tvFavorites() {
-    // 不在内层再套 Obx：这里读取 isLogin 要落在外层 _tvPages 的 Obx 里，
-    // 换帐号时同一次构建就能用最新的 savedTabId 重新挂 FavPage(key: mid)。
-    final signedIn = _mainController.accountService.isLogin.value;
-    // Never reuse a previous user's mounted scroll/list state.
-    return signedIn
-        ? FavPage.embedded(key: ValueKey(Accounts.main.mid))
-        : TvBrowsePane(
-            header: const TvBrowseBar(title: '收藏'),
-            child: Center(
-              child: FilledButton.icon(
-                onPressed: () => Get.toNamed('/loginPage'),
-                icon: const Icon(Icons.qr_code),
-                label: const Text('扫码登录以查看收藏'),
-              ),
-            ),
-          );
   }
 
   @override

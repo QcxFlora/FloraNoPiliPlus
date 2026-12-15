@@ -5,8 +5,10 @@ import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_centered_grid.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_v.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/models/model_rec_video_item.dart';
 import 'package:PiliPlus/pages/rcmd/controller.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -21,8 +23,7 @@ class RcmdPage extends StatefulWidget {
   State<RcmdPage> createState() => RcmdPageState();
 }
 
-class RcmdPageState extends State<RcmdPage>
-    with AutomaticKeepAliveClientMixin {
+class RcmdPageState extends State<RcmdPage> with AutomaticKeepAliveClientMixin {
   final controller = Get.put(RcmdController());
 
   @override
@@ -61,34 +62,36 @@ class RcmdPageState extends State<RcmdPage>
       child: refreshIndicator(
         key: controller.refreshKey,
         onRefresh: controller.onRefresh,
-        child: CustomScrollView(
-          controller: controller.scrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverPadding(
-              padding: const .only(top: Style.cardSpace, bottom: 100),
-              sliver: SliverLayoutBuilder(
-                builder: (context, constraints) {
-                  final delegate = _gridDelegate(
-                    constraints.crossAxisExtent,
-                  );
-                  final body = Obx(
-                    () => _buildBody(
-                      colorScheme,
-                      controller.loadingState.value,
-                      delegate,
+        child: isTv
+            ? Column(
+                crossAxisAlignment: .stretch,
+                children: [
+                  _tvHeader(),
+                  Expanded(
+                    child: Obx(
+                      () => _buildTvBody(
+                        colorScheme,
+                        controller.loadingState.value,
+                      ),
                     ),
-                  );
-                  // 非电视端原样返回网格，不加任何包裹层。
-                  if (!isTv) return body;
-                  return SliverMainAxisGroup(
-                    slivers: [_tvHeader(), body],
-                  );
-                },
+                  ),
+                ],
+              )
+            : _scrollBody(
+                SliverLayoutBuilder(
+                  builder: (context, constraints) {
+                    final delegate = _gridDelegate();
+                    return Obx(
+                      () => _buildBody(
+                        colorScheme,
+                        controller.loadingState.value,
+                        delegate,
+                      ),
+                    );
+                  },
+                ),
+                top: Style.cardSpace,
               ),
-            ),
-          ],
-        ),
       ),
     );
     if (PlatformUtils.isDesktop && !isTv && Pref.showRefreshFAB) {
@@ -112,51 +115,149 @@ class RcmdPageState extends State<RcmdPage>
     return child;
   }
 
-  /// 电视端推荐页的轻量标题区：`RECOMMEND · 推荐` + 一条结构细线。
-  ///
-  /// 只在电视端插入；手机 / 桌面仍走原来的（非 TV）布局。
-  Widget _tvHeader() => const SliverToBoxAdapter(
-    child: Padding(
-      padding: .only(bottom: FloraTokens.sp3),
-      child: Column(
-        crossAxisAlignment: .stretch,
-        children: [
-          FloraSectionLabel(en: 'RECOMMEND', zh: '推荐'),
-          SizedBox(height: FloraTokens.sp2),
-          FloraStructureLine(),
-        ],
+  static const double _bottomPadding = 100;
+
+  Widget _scrollBody(Widget sliver, {double top = 0}) => CustomScrollView(
+    controller: controller.scrollController,
+    physics: const AlwaysScrollableScrollPhysics(),
+    slivers: [
+      SliverPadding(
+        padding: EdgeInsets.only(top: top, bottom: _bottomPadding),
+        sliver: sliver,
       ),
+    ],
+  );
+
+  /// 标题保持原高度，视频网格在剩余的有界空间内自己滚动。
+  Widget _tvHeader() => const Padding(
+    padding: .only(top: Style.cardSpace, bottom: FloraTokens.sp3),
+    child: Column(
+      crossAxisAlignment: .stretch,
+      children: [
+        FloraSectionLabel(en: 'RECOMMEND', zh: '推荐'),
+        SizedBox(height: FloraTokens.sp2),
+        FloraStructureLine(),
+      ],
     ),
   );
 
-  // 电视端改成**固定列数**（默认 6，设置里可调 3~8）：遥控器横移一次跨一整列，
-  // 自适应列宽会出现"这一行列数变了"的跳变，手感很差。
-  /// 电视端固定列数（默认 6，设置可调 3~8）。
-  ///
-  /// 桌面端思路：列数写死、不随屏宽变化；格子高 = 封面(16:9) + 固定文字区。
-  /// 格子宽度用 SliverLayoutBuilder 拿真实可用宽度，不去猜"整屏减侧栏"。
-  SliverGridDelegate _gridDelegate(double crossAxisExtent) {
-    if (PlatformUtils.isTv) {
-      final columns = Pref.tvGridColumns;
-      final cellW =
-          (crossAxisExtent - Style.cardSpace * (columns - 1)) / columns;
-      return SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: columns,
-        mainAxisSpacing: Style.cardSpace,
-        crossAxisSpacing: Style.cardSpace,
-        // 文字区固定 78：放两行标题 + 一行 UP 主/播放量
-        mainAxisExtent: cellW * 9 / 16 +
-            MediaQuery.textScalerOf(context).scale(78),
-      );
+  SliverGridDelegate _gridDelegate() => SliverGridDelegateWithExtentAndRatio(
+    mainAxisSpacing: Style.cardSpace,
+    crossAxisSpacing: Style.cardSpace,
+    maxCrossAxisExtent: Pref.recommendCardWidth,
+    childAspectRatio: Style.aspectRatio,
+    mainAxisExtent: MediaQuery.textScalerOf(context).scale(90),
+  );
+
+  Widget _buildTvBody(
+    ColorScheme colorScheme,
+    LoadingState<List<dynamic>?> state,
+  ) => switch (state) {
+    Success(response: final items?) when items.isNotEmpty => _buildTvGrid(
+      colorScheme,
+      items,
+    ),
+    Loading() => _scrollBody(
+      SliverLayoutBuilder(
+        builder: (context, constraints) {
+          final columns = Pref.tvGridColumns;
+          final cellWidth =
+              (constraints.crossAxisExtent - Style.cardSpace * (columns - 1)) /
+              columns;
+          // 骨架的四行占位和内边距固定为 69，缩小文字时也要放得下。
+          final textExtent = MediaQuery.textScalerOf(context)
+              .scale(78)
+              .clamp(69.0, double.infinity);
+          return _buildSkeleton(
+            SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: Style.cardSpace,
+              crossAxisSpacing: Style.cardSpace,
+              mainAxisExtent: cellWidth / Style.aspectRatio16x9 + textExtent,
+            ),
+          );
+        },
+      ),
+    ),
+    Success() => _scrollBody(HttpError(onReload: controller.onReload)),
+    Error(:final errMsg) => _scrollBody(
+      HttpError(errMsg: errMsg, onReload: controller.onReload),
+    ),
+  };
+
+  void _refreshFromMarker() {
+    if (PlatformUtils.isTv && (_refreshing || controller.isLoading)) return;
+    controller
+      ..animateToTop()
+      ..onRefresh();
+  }
+
+  Widget _buildTvGrid(ColorScheme colorScheme, List<dynamic> items) {
+    final lastRefreshAt = controller.lastRefreshAt;
+    final marker =
+        lastRefreshAt != null &&
+            lastRefreshAt >= 0 &&
+            lastRefreshAt <= items.length
+        ? lastRefreshAt
+        : null;
+    int itemIndex(int index) =>
+        marker != null && index > marker ? index - 1 : index;
+    BaseRcmdVideoItemModel videoAt(int index) => items[itemIndex(index)];
+
+    void activate(int index, {bool autoPlay = false}) {
+      if (index == marker) {
+        _refreshFromMarker();
+      } else {
+        VideoCardV.openVideo(videoAt(index), autoPlay: autoPlay);
+      }
     }
-    return SliverGridDelegateWithExtentAndRatio(
-      mainAxisSpacing: Style.cardSpace,
-      crossAxisSpacing: Style.cardSpace,
-      maxCrossAxisExtent: Pref.recommendCardWidth,
-      childAspectRatio: Style.aspectRatio,
-      mainAxisExtent: MediaQuery.textScalerOf(context).scale(90),
+
+    return TvCenteredGrid(
+      focusLabel: '推荐视频网格',
+      controller: controller.scrollController,
+      padding: const EdgeInsets.only(bottom: _bottomPadding),
+      itemCount: items.length + (marker == null ? 0 : 1),
+      itemBuilder: (context, index) {
+        if (index == marker) {
+          return _refreshMarker(colorScheme, _refreshFromMarker);
+        }
+        final actualIndex = itemIndex(index);
+        return VideoCardV(
+          videoItem: videoAt(index),
+          onRemove: () {
+            final lastRefreshAt = controller.lastRefreshAt;
+            if (lastRefreshAt != null && actualIndex < lastRefreshAt) {
+              controller.lastRefreshAt = lastRefreshAt - 1;
+            }
+            controller.loadingState
+              ..value.data!.removeAt(actualIndex)
+              ..refresh();
+          },
+        );
+      },
+      onActivate: activate,
+      onLongActivate: (index) => activate(index, autoPlay: true),
+      onLoadMore: () {
+        if (!_refreshing) controller.onLoadMore();
+      },
     );
   }
+
+  Widget _refreshMarker(ColorScheme colorScheme, VoidCallback onTap) =>
+      GestureDetector(
+        onTap: onTap,
+        child: Card(
+          child: Container(
+            alignment: Alignment.center,
+            padding: const .symmetric(horizontal: 10),
+            child: Text(
+              '上次看到这里\n点击刷新',
+              textAlign: .center,
+              style: TextStyle(color: colorScheme.onSurfaceVariant),
+            ),
+          ),
+        ),
+      );
 
   Widget _buildBody(
     ColorScheme colorScheme,
@@ -175,24 +276,7 @@ class RcmdPageState extends State<RcmdPage>
                   }
                   if (controller.lastRefreshAt != null) {
                     if (controller.lastRefreshAt == index) {
-                      return GestureDetector(
-                        onTap: () => controller
-                          ..animateToTop()
-                          ..onRefresh(),
-                        child: Card(
-                          child: Container(
-                            alignment: Alignment.center,
-                            padding: const .symmetric(horizontal: 10),
-                            child: Text(
-                              '上次看到这里\n点击刷新',
-                              textAlign: .center,
-                              style: TextStyle(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
+                      return _refreshMarker(colorScheme, _refreshFromMarker);
                     }
                     final actualIndex = index > controller.lastRefreshAt!
                         ? index - 1
@@ -236,7 +320,7 @@ class RcmdPageState extends State<RcmdPage>
   // 非 TV 网格（mainAxisExtent 90 + 16:10）保持原来的 16:10。
   Widget _buildSkeleton(SliverGridDelegate delegate) => SliverGrid(
     gridDelegate: delegate,
-    delegate: SliverSingleChildDelegate(
+    delegate: const SliverSingleChildDelegate(
       count: 10,
       child: VideoCardVSkeleton(
         aspectRatio: PlatformUtils.isTv

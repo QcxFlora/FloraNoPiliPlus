@@ -94,6 +94,7 @@ Widget _replyItemLayout({
   required Widget content,
   int depth = -1,
   bool needDivider = true,
+  bool focusable = true,
   VoidCallback? onTap,
   VoidCallback? onLongPress,
   VoidCallback? onTapLine,
@@ -132,9 +133,27 @@ Widget _replyItemLayout({
     );
   }
 
+  if (PlatformUtils.isTv && (!focusable || onTap == null)) {
+    // TV 遥控器没有长按菜单，只有确实能触发 onTap 的条目才需要成为焦点目标；
+    // 占位、不可读或仅长按可用的行不产生 Focus 节点，避免遍历落焦。
+    final secondaryTap = PlatformUtils.isMobile ? null : onLongPress;
+    return Material(
+      type: MaterialType.transparency,
+      child: onLongPress == null && secondaryTap == null
+          ? child
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onLongPress: onLongPress,
+              onSecondaryTap: secondaryTap,
+              child: child,
+            ),
+    );
+  }
+
   return Material(
     type: MaterialType.transparency,
     child: InkWell(
+      canRequestFocus: focusable,
       onTap: onTap,
       onLongPress: onLongPress,
       onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
@@ -476,7 +495,7 @@ class ReplyItemGrpc extends StatelessWidget {
       context: context,
       depth: depth,
       needDivider: needDivider,
-      onTap: () {}, // 使InkWell能点着玩
+      focusable: false,
       onTapLine: toggleCollapse,
       onScrollLeft: onScrollLeft,
       content: _replyContentLayout(
@@ -491,16 +510,18 @@ class ReplyItemGrpc extends StatelessWidget {
             color: colorScheme.error,
           ),
         ),
-        actions: _replyActionBarLayout(
-          noPad: true,
-          leftButtons: [
-            _replyTextButton(
-              label: collapsed == 0 ? '折叠' : '展开 $collapsed 条评论',
-              textStyle: _getActionStyle(colorScheme),
-              onPressed: toggleCollapse,
-            ),
-          ],
-        ),
+        actions: toggleCollapse == null
+            ? null
+            : _replyActionBarLayout(
+                noPad: true,
+                leftButtons: [
+                  _replyTextButton(
+                    label: collapsed == 0 ? '折叠' : '展开 $collapsed 条评论',
+                    textStyle: _getActionStyle(colorScheme),
+                    onPressed: toggleCollapse,
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -813,7 +834,7 @@ class ReplyItemGrpc extends StatelessWidget {
     return _replyActionBarLayout(
       noPad: noPad,
       leftButtons: [
-        if (onReply != null)
+        if (onReply != null && !PlatformUtils.isTv)
           _replyTextButton(
             label: '回复',
             textStyle: textStyle,
@@ -899,7 +920,9 @@ class ReplyItemGrpc extends StatelessWidget {
 
     return InkWell(
       borderRadius: borderRadius,
-      onTap: () => replyReply?.call(replyItem, childReply.id.toInt()),
+      onTap: replyReply == null
+          ? null
+          : () => replyReply!(replyItem, childReply.id.toInt()),
       onLongPress: showMore,
       onSecondaryTap: PlatformUtils.isMobile ? null : showMore,
       child: Padding(
@@ -962,7 +985,9 @@ class ReplyItemGrpc extends StatelessWidget {
   }) {
     final isSingle = length == 1;
     return InkWell(
-      onTap: () => replyReply?.call(replyItem, null),
+      onTap: replyReply == null
+          ? null
+          : () => replyReply!.call(replyItem, null),
       borderRadius: isSingle
           ? const .all(.circular(6))
           : const .vertical(bottom: .circular(6)),

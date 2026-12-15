@@ -66,7 +66,7 @@ void main() {
 
   setUp(Get.reset);
 
-  testWidgets('开机初次加载后：方向键只移焦，鼠标重按/OK 在当前项刷新', (tester) async {
+  testWidgets('开机初次加载后：鼠标重按/OK 在当前项刷新', (tester) async {
     final flow = TvBrowseFlow();
     final controller = _RecordingRcmdController();
     Get.lazyPut<RcmdController>(() => controller, fenix: false);
@@ -91,7 +91,7 @@ void main() {
       await _enterHeader(tester, flow);
       expect(_focusedIn(tester, _tabKey(_currentTab)), isTrue);
 
-      // 方向键只移动焦点。
+      // 这个夹具保留菜单可见，覆盖当前项的刷新入口。层级预览由浏览流程用例覆盖。
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
       expect(
@@ -99,7 +99,7 @@ void main() {
         isTrue,
         reason: '右方向键把焦点移到下一个标签',
       );
-      expect(_selectedIndex(tester), _currentTab.$1, reason: '焦点移动不等于选中');
+      expect(_selectedIndex(tester), _currentTab.$1);
       expect(controller.fetches, 1, reason: '方向键不能触发刷新');
 
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);

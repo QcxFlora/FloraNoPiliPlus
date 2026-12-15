@@ -64,7 +64,15 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
 
   final fromViewAid = Get.parameters['from_view_aid'];
 
-  final scrollKey = GlobalKey<ExtendedNestedScrollViewState>();
+  final _scrollKey = GlobalKey<ExtendedNestedScrollViewState>();
+
+  // The TV preview keeps per-feed scroll views mounted. Existing content
+  // actions (e.g. locating a video) still need the currently visible one.
+  GlobalKey<ExtendedNestedScrollViewState>? tvContentScrollKey;
+  GlobalKey<ExtendedNestedScrollViewState> get scrollKey =>
+      tvContentScrollKey ?? _scrollKey;
+
+  bool _tvRelationPending = false;
 
   @override
   void onInit() {
@@ -262,6 +270,45 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
         isFollow: isFollow,
         afterMod: (attribute) => relation.value = attribute,
       );
+    }
+  }
+
+  /// The rail has a single, explicit relationship action for the remote.
+  Future<void> onTvFollow() async {
+    final current = relation.value;
+    if (mid == account.mid || current == -1 || _tvRelationPending) return;
+    if (!account.isLogin) {
+      SmartDialog.showToast('账号未登录');
+      return;
+    }
+    final blocked = current == 128;
+    final following = isFollow;
+    _tvRelationPending = true;
+    try {
+      final res = await VideoHttp.relationMod(
+        mid: mid,
+        act: blocked
+            ? 6
+            : following
+            ? 2
+            : 1,
+        reSrc: 11,
+      );
+      if (isClosed) return;
+      if (res.isSuccess) {
+        relation.value = following || blocked ? 0 : 2;
+        SmartDialog.showToast(
+          blocked
+              ? '已移除黑名单'
+              : following
+              ? '取消关注成功'
+              : '关注成功',
+        );
+      } else {
+        res.toast();
+      }
+    } finally {
+      _tvRelationPending = false;
     }
   }
 

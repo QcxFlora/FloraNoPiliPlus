@@ -34,19 +34,7 @@ class SubVideoCardH extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
-        onTap: () async {
-          final res = await SearchHttp.ab2cWithDimension(bvid: videoItem.bvid);
-          final cid = res?.cid;
-          if (cid != null) {
-            PageUtils.toVideoPage(
-              bvid: videoItem.bvid,
-              cid: cid,
-              cover: videoItem.cover,
-              title: videoItem.title,
-              dimension: res!.dimension,
-            );
-          }
-        },
+        onTap: () => onPushSubVideo(videoItem),
         onLongPress: onLongPress,
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
@@ -132,6 +120,22 @@ class SubVideoCardH extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Opens the real video page for a subscription-detail item. Shared by the
+/// mobile card and the TV grid so both paths resolve the same cid/route.
+Future<void> onPushSubVideo(SubDetailItemModel videoItem) async {
+  final res = await SearchHttp.ab2cWithDimension(bvid: videoItem.bvid);
+  final cid = res?.cid;
+  if (cid != null) {
+    PageUtils.toVideoPage(
+      bvid: videoItem.bvid,
+      cid: cid,
+      cover: videoItem.cover,
+      title: videoItem.title,
+      dimension: res!.dimension,
     );
   }
 }

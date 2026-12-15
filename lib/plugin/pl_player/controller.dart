@@ -1,4 +1,4 @@
-import 'dart:async' show StreamSubscription, Timer;
+import 'dart:async' show StreamSubscription, Timer, unawaited;
 import 'dart:convert' show ascii, utf8;
 import 'dart:io' show Platform;
 import 'dart:math' show max, min;
@@ -1849,6 +1849,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _screenshotState = 0;
   }
 
+  /// 返回键退出全屏，并清掉会留在详情页的全屏控件锁。
+  bool exitFullScreenOnBack() {
+    if (!isFullScreen.value || isDesktopPip) return false;
+    if (controlsLock.value) {
+      controlsLock.value = false;
+      controls = false;
+    }
+    unawaited(triggerFullScreen(status: false));
+    return true;
+  }
+
   void onPopInvokedWithResult(bool didPop, Object? result) {
     if (didPop) {
       if (playerStatus.isPlaying) {
@@ -1867,6 +1878,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       return;
     }
 
+    if (PlatformUtils.isTv && exitFullScreenOnBack()) return;
     if (controlsLock.value) {
       onLockControl(false);
       return;

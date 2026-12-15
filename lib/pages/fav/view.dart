@@ -61,7 +61,6 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
   final _controllers = FavControllers();
   TabController? _tabController;
   int? _embeddedIndex;
-  final _visitedTabs = <int>{};
 
   FavController get _favController => _controllers.put(FavController.new);
 
@@ -93,7 +92,6 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
               ?.initialTabIndex(_tabIds, fallback: 0) ??
           0;
       _embeddedIndex = index;
-      _visitedTabs.add(index);
     }
   }
 
@@ -216,7 +214,6 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
           if (index == selectedIndex) return;
           setState(() {
             _embeddedIndex = index;
-            _visitedTabs.add(index);
           });
         },
         onReselected: _refreshCurrentTab,
@@ -231,21 +228,9 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
               )
             : null,
       ),
-      child: IndexedStack(
+      child: TvBrowseStack(
         index: selectedIndex,
-        children: [
-          for (final tab in FavTabType.values)
-            if (_visitedTabs.contains(tab.index))
-              ExcludeFocus(
-                excluding: tab.index != selectedIndex,
-                child: TickerMode(
-                  enabled: tab.index == selectedIndex,
-                  child: tab.page,
-                ),
-              )
-            else
-              const SizedBox.shrink(),
-        ],
+        children: [for (final tab in FavTabType.values) tab.page],
       ),
     );
   }

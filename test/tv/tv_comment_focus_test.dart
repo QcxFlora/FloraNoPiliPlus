@@ -1,10 +1,20 @@
+import 'dart:io';
+
+import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
+    show Content, Member, ReplyControl, ReplyInfo;
 import 'package:PiliPlus/pages/common/publish/publish_route.dart';
 import 'package:PiliPlus/pages/video/reply/view.dart';
+import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
+import 'package:PiliPlus/pages/video/reply_reply/tree.dart' show ReasonType;
 import 'package:PiliPlus/pages/video/widgets/tv_video_layout.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/path_utils.dart';
+import 'package:PiliPlus/utils/storage.dart';
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 视频详情评论入口的组件级回归。
@@ -250,7 +260,216 @@ void main() {
     await reopened;
     expect(guard, isFalse);
   });
+
+  group('电视评论：不写回复、不可读占位不落焦', () {
+    late Directory tempDir;
+
+    setUpAll(() async {
+      tempDir = await Directory.systemTemp.createTemp('tv_comment_focus_');
+      appSupportDirPath = tempDir.path;
+      await GStorage.init();
+      Get.testMode = true;
+    });
+
+    tearDownAll(() async {
+      await Hive.close();
+      await tempDir.delete(recursive: true);
+    });
+
+    testWidgets('评论项隐藏回复入口，保留查看楼中楼入口', (tester) async {
+      var replied = 0;
+      var opened = 0;
+      final item = _replyInfo(
+        id: 10,
+        root: 10,
+        dialog: 10,
+        count: 2,
+        replies: [
+          _replyInfo(
+            id: 11,
+            root: 10,
+            parent: 10,
+            dialog: 10,
+            message: '楼中楼预览',
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: ReplyItemGrpc(
+                replyItem: item,
+                replyLevel: 1,
+                needDivider: false,
+                onReply: (_) => replied++,
+                replyReply: (_, _) => opened++,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('回复'), findsNothing);
+      expect(find.text('共2条回复'), findsOneWidget);
+
+      await tester.tap(find.text('共2条回复'));
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+      expect(replied, 0);
+    });
+
+    testWidgets('不可读占位不落焦，显式展开入口仍可聚焦并触发', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final before = FocusNode(debugLabel: 'beforePlaceholder');
+      addTearDown(before.dispose);
+      var expanded = 0;
+
+      await tester.pumpWidget(
+        app(
+          TvPanelFocusShell(
+            onClose: () {},
+            autofocus: false,
+            child: Material(
+              child: Column(
+                children: [
+                  TextButton(
+                    focusNode: before,
+                    onPressed: () {},
+                    child: const Text('上一条'),
+                  ),
+                  ReplyItemGrpc(
+                    replyItem: _replyInfo(id: 99, message: '不可读占位'),
+                    replyLevel: 2,
+                    depth: 0,
+                    needDivider: false,
+                    reason: ReasonType.blocked,
+                    collapsed: 2,
+                    toggleCollapse: () => expanded++,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      before.requestFocus();
+      await tester.pump();
+      expect(before.hasFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+
+      final expand = find.text('展开 2 条评论');
+      final placeholderText = find.text('已屏蔽', findRichText: true);
+      expect(placeholderText, findsOneWidget);
+      expect(expand, findsOneWidget);
+      expect(
+        find.ancestor(
+          of: placeholderText,
+          matching: find.byType(InkWell),
+        ),
+        findsNothing,
+        reason: '占位行本身不能生成可聚焦的 InkWell',
+      );
+      final expandFocus = Focus.of(tester.element(expand));
+      expect(expandFocus.hasFocus, isTrue, reason: '方向键应直接落到显式展开入口');
+      expect(
+        FocusManager.instance.primaryFocus,
+        same(expandFocus),
+        reason: '实际焦点必须落在展开按钮自己的节点上',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(expanded, 1);
+    });
+
+    testWidgets('不可读叶子占位没有聚焦目标，方向键直接越过', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final before = FocusNode(debugLabel: 'beforeLeafPlaceholder');
+      final after = FocusNode(debugLabel: 'afterLeafPlaceholder');
+      addTearDown(before.dispose);
+      addTearDown(after.dispose);
+
+      await tester.pumpWidget(
+        app(
+          TvPanelFocusShell(
+            onClose: () {},
+            autofocus: false,
+            child: Material(
+              child: Column(
+                children: [
+                  TextButton(
+                    focusNode: before,
+                    onPressed: () {},
+                    child: const Text('上一条'),
+                  ),
+                  ReplyItemGrpc(
+                    replyItem: _replyInfo(id: 100, message: '不可读叶子占位'),
+                    replyLevel: 2,
+                    depth: 0,
+                    needDivider: false,
+                    reason: ReasonType.deleted,
+                  ),
+                  TextButton(
+                    focusNode: after,
+                    onPressed: () {},
+                    child: const Text('下一条'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      before.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+
+      expect(find.text('已删除', findRichText: true), findsOneWidget);
+      expect(after.hasFocus, isTrue);
+    });
+  });
 }
+
+ReplyInfo _replyInfo({
+  required int id,
+  int root = 0,
+  int parent = 0,
+  int dialog = 0,
+  int count = 0,
+  String message = '测试评论',
+  List<ReplyInfo> replies = const [],
+}) => ReplyInfo(
+  id: Int64(id),
+  oid: Int64(1),
+  type: Int64(1),
+  mid: Int64(100),
+  root: Int64(root),
+  parent: Int64(parent),
+  dialog: Int64(dialog),
+  like: Int64.ZERO,
+  ctime: Int64(1700000000),
+  count: Int64(count),
+  content: Content(message: message),
+  member: Member(name: '测试用户', mid: Int64(100), face: ''),
+  replyControl: ReplyControl(action: Int64.ZERO),
+  replies: replies,
+);
 
 class _PublishRouteObserver extends NavigatorObserver {
   int pushes = 0;

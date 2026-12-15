@@ -31,8 +31,14 @@ class VideoCardV extends StatelessWidget {
     this.onRemove,
   });
 
-  /// [autoPlay] 为 true 时直接进全屏播放（长按 OK），否则进视频详情页（短按 OK）
-  Future<void> onPushDetail({bool autoPlay = false}) async {
+  Future<void> onPushDetail({bool autoPlay = false}) =>
+      openVideo(videoItem, autoPlay: autoPlay);
+
+  /// 鼠标和 TV 网格共用入口。长按 OK 时 [autoPlay] 请求直接全屏播放。
+  static Future<void> openVideo(
+    BaseRcmdVideoItemModel videoItem, {
+    bool autoPlay = false,
+  }) async {
     switch (videoItem.goto) {
       case 'bangumi':
         // 推荐番剧/影视：param 是真实 epId；web 源没有 param 时只认真实 uri，
@@ -215,7 +221,7 @@ class VideoCardV extends StatelessWidget {
                     type: .secondary,
                   ),
                 if (videoItem.goto == 'picture')
-                  PBadge(
+                  const PBadge(
                     text: '动态',
                     isStack: false,
                     size: .small,
