@@ -8,6 +8,27 @@ for candidate in "$sdk"/build-tools/*/aapt; do
   if [[ -x "$candidate" ]]; then aapt=$candidate; fi
 done
 [[ -n "$aapt" ]] || { echo 'Android build-tools aapt not found' >&2; exit 1; }
+apksigner=${aapt%/*}/apksigner
+[[ -x "$apksigner" ]] || { echo 'Android build-tools apksigner not found' >&2; exit 1; }
+"$apksigner" verify "$apk"
+
+python3 - "$apk" <<'PY'
+from pathlib import PurePosixPath
+from sys import argv
+from zipfile import ZipFile
+
+expected_abis = {'armeabi-v7a', 'arm64-v8a'}
+with ZipFile(argv[1]) as apk:
+    paths = {name for name in apk.namelist() if name.startswith('lib/') and name.endswith('.so')}
+    actual = {PurePosixPath(name).parts[1] for name in paths}
+    if actual != expected_abis:
+        raise SystemExit(f'Expected only the two ARM ABIs; found {sorted(actual)}')
+    for abi in sorted(expected_abis):
+        for name in ('libapp.so', 'libflutter.so'):
+            if f'lib/{abi}/{name}' not in paths:
+                raise SystemExit(f'Missing {abi} Flutter runtime file: {name}')
+print('Both ARM runtimes are present; no other ABI directories are advertised.')
+PY
 
 permissions=$("$aapt" dump permissions "$apk")
 for permission in CAMERA INTERNET CHANGE_NETWORK_STATE POST_NOTIFICATIONS WAKE_LOCK \

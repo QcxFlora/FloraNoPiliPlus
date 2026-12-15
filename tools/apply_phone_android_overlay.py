@@ -11,6 +11,12 @@ ANDROID = '{' + ANDROID_URI + '}'
 PACKAGE = 'com.qcxflora.flora_phone'
 SERVICE = '.PairingKeepAliveService'
 WEBKIT = '    implementation("androidx.webkit:webkit:1.14.0")'
+ARM_ABIS = '''
+        // Match the two Flutter runtimes shipped by the phone APK.
+        ndk {
+            abiFilters.clear()
+            abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
+        }'''
 PERMISSIONS = (
     'INTERNET',
     'FOREGROUND_SERVICE',
@@ -37,8 +43,11 @@ def apply_overlay(phone: Path) -> None:
             raise ValueError(f'Missing phone Android overlay file: {file.name}')
 
     build = gradle.read_text(encoding='utf-8')
-    if not re.search(r'\bapplicationId\s*=\s*"' + re.escape(PACKAGE) + '"', build):
+    application_id = re.search(r'(?m)^        applicationId\s*=\s*"' + re.escape(PACKAGE) + r'"[ \t]*$', build)
+    if application_id is None:
         raise ValueError(f'Generate the Android scaffold with application ID {PACKAGE}')
+    if ARM_ABIS not in build:
+        build = build[:application_id.end()] + ARM_ABIS + build[application_id.end():]
     # Local playback is owned by PairingKeepAliveService; the WebView player and
     # its webkit dependency are no longer used. Remove only the exact injected
     # line so any other dependencies in the scaffold are preserved.
