@@ -1,3 +1,4 @@
+import 'dart:async' show Completer;
 import 'dart:io';
 
 import 'package:PiliPlus/build_config.dart';
@@ -38,7 +39,6 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/tv_test_mode.dart';
-import 'package:PiliPlus/utils/utils.dart';
 import 'package:catcher_2/catcher_2.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
@@ -105,16 +105,16 @@ void main() async {
     return;
   }
   ScaledWidgetsFlutterBinding.ensureInitialized();
-  // 先把「启动进度」挂到屏幕上。以前初始化全程静默，任何一步抛异常或卡死，
-  // 用户只能看到纯黑屏（启动图是黑底），连卡在哪都不知道。
-  runApp(const BootShell());
+  // 图片先解码并画到窗口，再开始同步初始化播放器。
+  final firstPaint = Completer<void>();
+  runApp(BootShell(onPainted: () {
+    if (!firstPaint.isCompleted) firstPaint.complete();
+  }));
+  await firstPaint.future;
   await _boot();
 }
 
 Future<void> _boot() async {
-  // 先把启动屏画出来再干重活：MediaKit.ensureInitialized() 是同步调用，
-  // 直接执行会占住 UI 线程，首帧永远出不来——那就又回到黑屏了。
-  await WidgetsBinding.instance.endOfFrame;
   // 自带字库的版权与协议要进许可登记表（「关于 → 字体与许可」读同一份资产）
   OhFont.registerLicense();
   try {
@@ -130,13 +130,7 @@ Future<void> _boot() async {
     await _initAppPath();
 
     Boot.step('打开本地存储');
-    try {
-      await GStorage.init();
-    } catch (e) {
-      await Utils.copyText(e.toString(), needToast: false);
-      if (kDebugMode) debugPrint('GStorage init error: $e');
-      rethrow;
-    }
+    await GStorage.init();
 
     ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;
     Boot.step('预加载目录 / 缓存 / 字体');
@@ -268,7 +262,6 @@ Future<void> _boot() async {
       }
     }
   } catch (e, st) {
-    // 任何一步失败都画到屏幕上，别再让用户对着黑屏猜
     Boot.fail(e, st);
   }
 }

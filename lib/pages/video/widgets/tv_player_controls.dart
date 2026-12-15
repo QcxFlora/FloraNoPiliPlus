@@ -47,7 +47,8 @@ class TvPlayerControls extends StatefulWidget {
   final VoidCallback? onQuality;
 
   /// 弹幕设置：由视频页接到原真实入口
-  /// `(headerCtrKey.currentState as HeaderControlState?)?.showSetDanmaku()`。
+  /// `(headerCtrKey.currentState as HeaderControlState?)?.showSetDanmaku()`，
+  /// 并在弹层完全关闭后调用 [TvPlayerControlsState.refocusDanmaku] 回到本项。
   final VoidCallback? onDanmakuSettings;
 
   @override
@@ -60,6 +61,8 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   static const Duration _autoHideAfter = Duration(seconds: 4);
   static const Duration _seekStep = Duration(seconds: 10);
   static const Duration _seekCooldown = Duration(milliseconds: 200);
+  // Bottom order: episodes, quality, danmaku.
+  static const int _danmakuBottomIndex = 2;
 
   /// 非聚焦的焦点作用域节点：只用来收拢焦点变化与按键分发。
   final FocusNode _scopeFocus = FocusNode(
@@ -354,6 +357,24 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     }
   }
 
+  /// 弹幕设置弹层关闭后回焦底栏同一项「弹幕设置」。
+  ///
+  /// 返回 false 表示控制层不可用（已挂载但控件锁打开/当前不是视频页路由），
+  /// 调用方应回退到播放器焦点，避免焦点悬空。
+  bool refocusDanmaku() {
+    if (!mounted || widget.controller.controlsLock.value) return false;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+    if (!_visible) {
+      setState(() => _visible = true);
+      _setFocusable(true);
+    }
+    _lastBottomIndex = _danmakuBottomIndex;
+    _restartTimers();
+    _requestFocus(_bottomFocus[_danmakuBottomIndex]);
+    return true;
+  }
+
   bool _isControlNode(FocusNode node) =>
       node == _centerFocus || _bottomFocus.contains(node);
 
@@ -643,9 +664,8 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
         icon: Icons.tune_rounded,
         label: '弹幕设置',
         onTap: () {
-          // 先把焦点还给播放器再打开弹层：page route 会记住这个焦点，
-          // 弹层关闭后 Flutter 的 route focus 恢复会回到播放器。
-          // 若当前环境没有弹层（入口不可用），也保证焦点不丢。
+          // 先收起控制层并让出焦点，再由视频页打开真实弹幕设置弹层；
+          // 弹层关闭后视频页会调用 [refocusDanmaku] 把焦点还给本项。
           _collapse();
           widget.onDanmakuSettings?.call();
         },

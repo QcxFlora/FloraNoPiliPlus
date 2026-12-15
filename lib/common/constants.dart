@@ -2,6 +2,10 @@ abstract final class Constants {
   static const appName = 'FloraのPiliPlus';
   static const sourceCodeUrl = 'https://github.com/QcxFlora/FloraNoPiliPlus';
 
+  /// 本项目 GitHub Release 列表（只读公开接口，更新检查与手动更新共用）。
+  static const releasesApiUrl =
+      'https://api.github.com/repos/QcxFlora/FloraNoPiliPlus/releases?per_page=100';
+
   // 27eb53fc9058f8c3  移动端 Android
   // 4409e2ce8ffd12b8  HD版
   static const String appKey = 'dfca71928277209b';

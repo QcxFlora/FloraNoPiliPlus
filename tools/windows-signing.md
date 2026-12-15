@@ -29,4 +29,16 @@ Get-AuthenticodeSignature -LiteralPath .\flora_no_pili_plus.exe |
     Format-List Status, SignerCertificate, TimeStamperCertificate
 ```
 
-普通分支推送仍生成未签名测试 ZIP。签名账户及 Public Trust 配置由发布者提供。
+普通分支推送生成未签名的 Actions 构建产物。Public Trust 配置由发布者提供。
+
+## 本地测试包签名
+
+测试证书的 Subject 为 `CN=FloraNoPiliPlus Windows Test Code Signing`，使用 RSA 3072、SHA-256 及代码签名 EKU。私钥以不可导出方式保存在签名机的 `Cert:\CurrentUser\My`。`.cer` 仅含公钥和证书信息，供核对指纹。公开发行包如使用本测试证书，发行说明必须注明自签及其适用范围。
+
+取得同一提交的 Actions ZIP 并校验 SHA-256，解压后使用本机证书签名：
+
+```powershell
+.\tools\windows_test_sign.ps1 -Launcher C:\work\flora\flora_no_pili_plus.exe -PublicCertificate C:\work\FloraNoPiliPlus-Windows-Test-Code-Signing.cer
+```
+
+脚本核对签名者指纹及文件完整性。Windows 默认不信任自签证书，本次核验结果为 `0x800B0109`。SmartScreen 仍可能提示。将签名后的 EXE 重新打入原目录结构，核对归档中的其他文件与 Actions 原件逐一一致。

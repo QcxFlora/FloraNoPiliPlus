@@ -162,6 +162,7 @@ def main() -> None:
     banner = make_banner()
     for dpi in ("xhdpi", "xxhdpi"):
         save(banner, os.path.join(ANDROID_RES, f"drawable-{dpi}", "app_banner.png"))
+    save(banner, os.path.join(ROOT, "assets", "images", "logo", "flora_tv_banner.png"))
 
     print("启动图：")
     for density, size in {

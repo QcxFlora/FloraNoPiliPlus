@@ -247,6 +247,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   final FocusNode _tvCommentFocus = FocusNode(debugLabel: 'tvVideoComments');
   bool _tvCommentsOpen = false;
+  bool _tvDanmakuOpen = false;
 
   /// 触底续批：判定/帧后调度集中在 [TvRelatedScrollTrigger]，
   /// 生产与测试共用同一段逻辑。
@@ -1673,10 +1674,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                       controller: videoDetailController.plPlayerController,
                       onEpisodes: showEpisodes,
                       onQuality: tvOnQuality,
-                      onDanmakuSettings: () =>
-                          (videoDetailController.headerCtrKey.currentState
-                                  as HeaderControlState?)
-                              ?.showSetDanmaku(),
+                      onDanmakuSettings: _showTvDanmakuSettings,
                     )
                   : null,
             ),
@@ -2334,6 +2332,33 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     isNested: isNested,
     heroTag: heroTag,
   );
+
+  Future<void> _showTvDanmakuSettings() async {
+    if (!mounted || _tvDanmakuOpen) return;
+    final header = videoDetailController.headerCtrKey.currentState;
+    if (header is! HeaderControlState) {
+      tvFocusPlayer();
+      return;
+    }
+    _tvDanmakuOpen = true;
+    // 与评论弹层相同：等退场完成再清标志/回焦，避免退场期间重复打开；
+    // 弹层是独立路由，返回只关弹层，不会触发全屏 PopScope。
+    final pageRoute = ModalRoute.of(context);
+    try {
+      final route = header.showSetDanmaku(waitForTransition: true);
+      if (route != null) await route;
+    } catch (e) {
+      if (kDebugMode) debugPrint('show tv danmaku settings failed: $e');
+    } finally {
+      _tvDanmakuOpen = false;
+      if (mounted && (pageRoute == null || pageRoute.isCurrent)) {
+        final controls = tvControlsKey.currentState;
+        if (controls == null || !controls.refocusDanmaku()) {
+          tvFocusPlayer();
+        }
+      }
+    }
+  }
 
   Future<void> _showTvComments() async {
     if (!mounted || !videoDetailController.showReply || _tvCommentsOpen) return;

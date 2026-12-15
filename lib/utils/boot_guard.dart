@@ -1,19 +1,20 @@
 import 'dart:async';
 
+import 'package:PiliPlus/common/assets.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
-/// 启动过程的可视化记录。
-///
-/// 电视端的 [main] 在 `runApp` 之前要做很多事（加载 libmpv、打开本地存储、
-/// 注册服务、初始化网络…）。以前这些步骤都是「静默」的：哪一步抛异常或者卡住，
-/// 用户看到的只是一个**纯黑屏**，既没有日志也没有提示。
-///
-/// 现在 [main] 第一件事就是 `runApp(const BootShell())`，把进度画到屏幕上，
-/// 之后再在 [Boot] 里逐步登记。这样最差的情况也能知道「卡在哪一步」。
+/// 调试构建可用 `--dart-define=flora.bootDiagnostics=true` 打开启动排障。
 abstract final class Boot {
-  static final ValueNotifier<BootState> state = ValueNotifier(const BootState());
+  static const diagnosticsEnabled =
+      kDebugMode && bool.fromEnvironment('flora.bootDiagnostics');
+
+  static final ValueNotifier<BootState> state = ValueNotifier(
+    const BootState(),
+  );
 
   static void step(String text) {
+    if (!diagnosticsEnabled) return;
     final s = state.value;
     state.value = s.copyWith(
       steps: [...s.steps, text],
@@ -23,20 +24,25 @@ abstract final class Boot {
   }
 
   static void warn(String text) {
+    if (!diagnosticsEnabled) return;
     final s = state.value;
     state.value = s.copyWith(warnings: [...s.warnings, text]);
   }
 
   static void done() {
+    if (!diagnosticsEnabled) return;
     state.value = state.value.copyWith(finished: true);
   }
 
   static void fail(Object error, StackTrace stack) {
+    debugPrint('启动失败：${error.runtimeType}');
+    if (!diagnosticsEnabled) return;
     final s = state.value;
     state.value = s.copyWith(error: error, stack: stack, finished: true);
   }
 
   static void stalled() {
+    if (!diagnosticsEnabled) return;
     final s = state.value;
     if (s.finished) return;
     state.value = s.copyWith(stalled: true);
@@ -83,16 +89,57 @@ class BootState {
   }
 }
 
-/// 启动进度屏：深色底、白色大字（电视上一米外也能看清），
-/// 出错时把异常和堆栈直接画在屏幕上。
-class BootShell extends StatefulWidget {
-  const BootShell({super.key});
+/// 启动画面。Banner 解码后，让出一帧给渲染器再执行同步初始化。
+class BootShell extends StatelessWidget {
+  const BootShell({super.key, this.onPainted});
+
+  final VoidCallback? onPainted;
 
   @override
-  State<BootShell> createState() => _BootShellState();
+  Widget build(BuildContext context) {
+    void afterPaint() {
+      final callback = onPainted;
+      if (callback != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => callback());
+      }
+    }
+
+    if (Boot.diagnosticsEnabled) {
+      afterPaint();
+      return const _BootDiagnostics();
+    }
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: ColoredBox(
+        color: const Color(0xFF4A1D2E),
+        child: SizedBox.expand(
+          child: Image(
+            image: const AssetImage(Assets.floraTvBanner),
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+            frameBuilder: (context, child, frame, _) {
+              if (frame != null) afterPaint();
+              return child;
+            },
+            errorBuilder: (context, error, stack) {
+              afterPaint();
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _BootShellState extends State<BootShell> {
+class _BootDiagnostics extends StatefulWidget {
+  const _BootDiagnostics();
+
+  @override
+  State<_BootDiagnostics> createState() => _BootDiagnosticsState();
+}
+
+class _BootDiagnosticsState extends State<_BootDiagnostics> {
   Timer? _watchdog;
 
   @override
@@ -136,7 +183,10 @@ class _BootShellState extends State<BootShell> {
                     const SizedBox(height: 6),
                     Text(
                       s.finished ? '启动结束' : '正在启动…',
-                      style: const TextStyle(fontSize: 20, color: Colors.white70),
+                      style: const TextStyle(
+                        fontSize: 20,
+                        color: Colors.white70,
+                      ),
                     ),
                     const SizedBox(height: 22),
                     Expanded(

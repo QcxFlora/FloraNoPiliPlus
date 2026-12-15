@@ -1,60 +1,41 @@
 <div align="center">
-    <img width="200" height="200" src="assets/images/logo/logo.png" alt="PiliPlus logo">
-    <h1>PiliPlus</h1>
+
+<img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="88" alt="Flora の icon">
+
+# FloraのPiliPlus
+
+**A third-party Bilibili client designed for TV remotes**
+
+Android TV · Windows TV mode · Android phone companion
+
+[Releases](https://github.com/QcxFlora/FloraNoPiliPlus/releases) · [Screenshots](#screenshots) · [Issues](https://github.com/QcxFlora/FloraNoPiliPlus/issues) · [简体中文](README.md)
+
 </div>
 
-<div align="center">
+## Quick start
 
-[中文](README.md) | English
+Choose an asset for your device from [GitHub Releases](https://github.com/QcxFlora/FloraNoPiliPlus/releases). The app checks for updates there too.
 
-![GitHub repo size](https://img.shields.io/github/repo-size/bggRGjQaUbCoE/PiliPlus)
-![GitHub Repo stars](https://img.shields.io/github/stars/bggRGjQaUbCoE/PiliPlus)
-![GitHub all releases](https://img.shields.io/github/downloads/bggRGjQaUbCoE/PiliPlus/total)
+| Device | Asset | How to use it |
+| --- | --- | --- |
+| Android TV | `FloraNoPiliPlus_TV_armeabi-v7a.apk` or `FloraNoPiliPlus_TV_arm64-v8a.apk` | Install the APK that matches your TV's supported architecture. Move with the D-pad, select with OK, and return with Back. |
+| Windows x64 | `FloraNoPiliPlus_Windows_x64.zip` | Extract the entire archive, then run `flora_no_pili_plus.exe`. You can use a keyboard or mouse. |
+| Android phone | `FloraNoPiliPlus_Phone_universal.apk` | Connect both devices to the same local network. Open phone pairing in the main app's settings, then scan the QR code. |
 
-</div>
+Available assets vary by release. If Android reports a signing conflict, back up your settings before uninstalling the old app.
 
-<div align="center">
-    <p>A third-party Bilibili client built with Flutter</p>
+## Screenshots
 
-<img src="assets/screenshots/510shots_so.png" width="32%" alt="PiliPlus mobile screenshot" />
-<img src="assets/screenshots/174shots_so.png" width="32%" alt="PiliPlus mobile screenshot" />
-<img src="assets/screenshots/850shots_so.png" width="32%" alt="PiliPlus mobile screenshot" />
-<br/>
-<img src="assets/screenshots/main_screen.png" width="96%" alt="PiliPlus desktop screenshot" />
-<br/>
-</div>
+![FloraのPiliPlus TV interface overview](assets/screenshots/flora-tv-overview.jpg)
 
-<br/>
+Recommendations in dark and light themes, video details, and the site-wide ranking. Rendered with the app's TV interface using public Bilibili titles and covers fetched for the capture.
 
-## Download
+## Features
 
-Download a build from [Releases](https://github.com/bggRGjQaUbCoE/PiliPlus/releases), or clone the repository and build it locally.
+- **TV navigation.** Browse recommendations, popular videos, live streams, and favorites with a remote. Search supports a TV Pinyin keyboard.
+- **Playback.** TV mode enters fullscreen when playback starts. The bottom controls open episode, quality, and danmaku settings.
+- **Phone pairing.** Configure the main app's proxy, run WebDAV backups, or keep the connection active with your phone screen off.
 
-## Disclaimer
+## Credits and license
 
-PiliPlus is a personal project developed for educational purposes, intended only for learning and testing. Please delete it within 24 hours of downloading.
-All APIs used were collected from the official website. This project does not provide any cracked content.
-
-Credit to the original project: [guozhigq/pilipala](https://github.com/guozhigq/pilipala).
-Credit to the upstream project: [orz12/PiliPalaX](https://github.com/orz12/PiliPalaX).
-This repository makes more extensive changes. Thank you to the original authors for sharing their work as open source.
-
-Thank you for using PiliPlus.
-
-## Acknowledgements
-
-- [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)
-- [flutter_meedu_videoplayer](https://github.com/zezo357/flutter_meedu_videoplayer)
-- [media-kit](https://github.com/media-kit/media-kit)
-- [dio](https://pub.dev/packages/dio)
-- And others
-
-## Star History
-
-<a href="https://star-history.dera.page/#bggRGjQaUbCoE/PiliPlus&Date">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://star-history.dera.page/svg?repos=bggRGjQaUbCoE/PiliPlus&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://star-history.dera.page/svg?repos=bggRGjQaUbCoE/PiliPlus&type=Date" />
-   <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=bggRGjQaUbCoE/PiliPlus&type=Date" />
- </picture>
-</a>
+Forked from [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus), which builds on [PiliPalaX](https://github.com/orz12/PiliPalaX) and [pilipala](https://github.com/guozhigq/pilipala). Remote button feedback takes inspiration from [lilt](https://github.com/chhongzh/lilt). Licensed under [GPL-3.0](LICENSE). This project is unaffiliated with Bilibili.
