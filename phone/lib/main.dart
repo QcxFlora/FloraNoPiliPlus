@@ -224,8 +224,10 @@ class _PairPageState extends State<_PairPage> with WidgetsBindingObserver {
 
   bool get _keeping => _snapshot.active;
 
+  // The foreground service reports when playback has actually started.
+  bool get _playing => _snapshot.playback == 'playing';
   bool get _showSurface =>
-      _snapshot.playback == 'playing' &&
+      _playing &&
       _resumed &&
       widget.active &&
       defaultTargetPlatform == TargetPlatform.android;
@@ -454,14 +456,39 @@ class _PairPageState extends State<_PairPage> with WidgetsBindingObserver {
           spacing: 8,
           runSpacing: 8,
           children: [
-            FilledButton(
-              onPressed:
-                  !_busy && !_connectionBusy && (_keeping || Session.paired)
-                  ? _toggleConnection
-                  : null,
-              child: Text(_keeping ? '停止保活' : '开启保活'),
-            ),
-            if (_snapshot.playback == 'playing')
+            if (_keeping)
+              Button(
+                key: const ValueKey('keepalive-stop'),
+                style: ButtonStyle(
+                  backgroundColor: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.disabled)) return null;
+                    if (states.contains(WidgetState.pressed)) {
+                      return const Color(0xFFCCD3DE);
+                    }
+                    if (states.contains(WidgetState.hovered)) {
+                      return const Color(0xFFECF0F5);
+                    }
+                    return const Color(0xFFE2E7EE);
+                  }),
+                  foregroundColor: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.disabled)) return null;
+                    return const Color(0xFF1C2533);
+                  }),
+                ),
+                onPressed: !_busy && !_connectionBusy
+                    ? _toggleConnection
+                    : null,
+                child: const Text('关闭保活'),
+              )
+            else
+              FilledButton(
+                key: const ValueKey('keepalive-start'),
+                onPressed: !_busy && !_connectionBusy && Session.paired
+                    ? _toggleConnection
+                    : null,
+                child: const Text('开始保活'),
+              ),
+            if (_playing)
               Button(
                 onPressed: _connectionBusy ? null : _toggleMute,
                 child: Text(_snapshot.muted ? '取消静音' : '静音'),
@@ -472,13 +499,16 @@ class _PairPageState extends State<_PairPage> with WidgetsBindingObserver {
           const SizedBox(height: 8),
           Text(error, style: typography.caption),
         ],
-        const SizedBox(height: 16),
-        KeepAliveVideo(showSurface: _showSurface),
-        const SizedBox(height: 8),
-        Text('《白热》 · 保活视频', style: typography.bodyStrong),
-        const SizedBox(height: 6),
+        if (_playing) ...[
+          const SizedBox(height: 16),
+          KeepAliveVideo(showSurface: _showSurface),
+          const SizedBox(height: 8),
+          Text('《白热》 · 保活视频', style: typography.bodyStrong),
+          const SizedBox(height: 6),
+        ] else
+          const SizedBox(height: 12),
         Text(
-          '开启后，电脑或电视用当前 B 站账号解析《白热》链接。息屏时，Android 前台媒体服务继续在线播放，让配对连接在后台运行。保活期间默认静音循环播放，可在这里或系统通知中停止。',
+          '开始保活后，电脑或电视用当前 B 站账号解析《白热》链接。息屏时，Android 前台媒体服务继续在线播放，让配对连接在后台运行。保活期间默认静音循环播放，可在这里或系统通知中停止。',
           style: typography.caption,
         ),
       ],

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_browse_flow.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_centered_grid.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_v.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -10,8 +11,12 @@ import 'package:PiliPlus/models/model_rec_video_item.dart';
 import 'package:PiliPlus/pages/home/tv_recommendations.dart';
 import 'package:PiliPlus/pages/rcmd/controller.dart';
 import 'package:PiliPlus/pages/rcmd/view.dart';
+import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/pages/setting/models/recommend_settings.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
@@ -236,6 +241,182 @@ void main() {
       Get.reset();
     }
   });
+
+  testWidgets('TV 刷新整体换新一批：不拼旧页、不插旧位置卡，失败保留旧列表', (
+    tester,
+  ) async {
+    final flow = TvBrowseFlow();
+    final controller = _ScriptedRcmdController([
+      Success<List<dynamic>>(_videoItems(titlePrefix: '旧批次', idBase: 1000)),
+      Success<List<dynamic>>(_videoItems(titlePrefix: '新批次', idBase: 2000)),
+      const Error('network down'),
+    ]);
+    Get.lazyPut<RcmdController>(() => controller, fenix: false);
+
+    try {
+      await _pumpRecommendations(tester, flow);
+      expect(controller.fetches, 1);
+      expect(
+        _titles(controller.loadingState.value),
+        everyElement(startsWith('旧批次视频')),
+      );
+      expect(controller.lastRefreshAt, isNull);
+
+      // 长按顶栏当前项触发真实刷新：新页整体替换，不拼上旧页。
+      await _enterHeader(tester, flow);
+      await tester.longPress(
+        _tabText(_currentTab.$2),
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pumpAndSettle();
+      expect(controller.fetches, 2);
+      expect(controller.fetchPages, const [0, 0]);
+      expect(controller.lastRefreshAt, isNull);
+      expect(controller.loadingState.value.isSuccess, isTrue);
+      final refreshed = _titles(controller.loadingState.value);
+      expect(refreshed, hasLength(144), reason: '新一批不能把旧一批拼在后面');
+      expect(refreshed, everyElement(startsWith('新批次视频')));
+      expect(find.textContaining('上次看到这里'), findsNothing);
+      expect(
+        tester.widget<TvCenteredGrid>(find.byType(TvCenteredGrid)).itemCount,
+        144,
+      );
+
+      // 即便存在残留位置值，TV 网格也不会为它多插一张提示卡。
+      controller.lastRefreshAt = 0;
+      controller.loadingState.refresh();
+      await tester.pump();
+      expect(find.textContaining('上次看到这里'), findsNothing);
+      expect(
+        tester.widget<TvCenteredGrid>(find.byType(TvCenteredGrid)).itemCount,
+        144,
+      );
+      controller.lastRefreshAt = null;
+
+      // 刷新失败仍保住当前列表，即使 TV 上旧设置值为关闭。
+      controller.enableSaveLastData = false;
+      await tester.longPress(
+        _tabText(_currentTab.$2),
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pumpAndSettle();
+      expect(controller.fetches, 3);
+      expect(controller.page, 1, reason: '刷新失败后从旧列表原有的下一页继续取');
+      expect(controller.loadingState.value.isSuccess, isTrue);
+      expect(
+        _titles(controller.loadingState.value),
+        everyElement(startsWith('新批次视频')),
+      );
+      expect(_titles(controller.loadingState.value), hasLength(144));
+      expect(find.textContaining('上次看到这里'), findsNothing);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await _unmount(tester);
+      flow.dispose();
+      Get.reset();
+    }
+  });
+
+  test('非电视刷新仍保留旧一批并记录上次看到位置', () async {
+    final controller = _ScriptedRcmdController(
+      [
+        Success<List<dynamic>>(_videoItems(titlePrefix: '旧批次', idBase: 1000)),
+        Success<List<dynamic>>(_videoItems(titlePrefix: '新批次', idBase: 2000)),
+        const Error('network down'),
+      ],
+      tvMode: false,
+    )..enableSaveLastData = true;
+    controller.savedRcmdTip = true;
+    addTearDown(controller.onClose);
+
+    controller.page = 0;
+    await controller.queryData();
+    expect(_titles(controller.loadingState.value), hasLength(144));
+    expect(
+      _titles(controller.loadingState.value),
+      everyElement(startsWith('旧批次视频')),
+    );
+
+    await controller.onRefresh();
+    final merged = _titles(controller.loadingState.value);
+    expect(controller.lastRefreshAt, 144);
+    expect(merged, hasLength(288), reason: '非电视端继续保留上一批内容');
+    expect(merged.take(144), everyElement(startsWith('新批次视频')));
+    expect(merged.skip(144), everyElement(startsWith('旧批次视频')));
+
+    await controller.onRefresh();
+    expect(controller.loadingState.value.isSuccess, isTrue);
+    expect(_titles(controller.loadingState.value), hasLength(288));
+    expect(_titles(controller.loadingState.value), everyElement(isNotEmpty));
+  });
+
+  test('TV 首次请求失败显示错误，重试可恢复', () async {
+    final controller = _ScriptedRcmdController([
+      const Error('network down'),
+      Success<List<dynamic>>(_videoItems()),
+    ]);
+    addTearDown(controller.onClose);
+    controller.page = 0;
+    await controller.queryData();
+    expect(controller.loadingState.value, isA<Error>());
+    await controller.onReload();
+    expect(controller.loadingState.value.isSuccess, isTrue);
+    expect(controller.fetchPages, const [0, 0]);
+  });
+
+  test('TV 首次加载与后续异步分页保持原样', () async {
+    final controller = _ScriptedRcmdController([
+      Success<List<dynamic>>(_videoItems(titlePrefix: '第0页', idBase: 1000)),
+      Success<List<dynamic>>(_videoItems(titlePrefix: '第1页', idBase: 2000)),
+      Success<List<dynamic>>(_videoItems(titlePrefix: '第2页', idBase: 3000)),
+    ]);
+    addTearDown(controller.onClose);
+
+    controller.page = 0;
+    await controller.queryData();
+    expect(controller.lastRefreshAt, isNull);
+    expect(controller.fetchPages, const [0]);
+    expect(_titles(controller.loadingState.value), hasLength(144));
+
+    await controller.onLoadMore();
+    expect(controller.fetchPages, const [0, 1]);
+    expect(_titles(controller.loadingState.value), hasLength(288));
+    expect(controller.lastRefreshAt, isNull);
+
+    await controller.onLoadMore();
+    expect(controller.fetchPages, const [0, 1, 2]);
+    final paged = _titles(controller.loadingState.value);
+    expect(paged, hasLength(432));
+    expect(paged.take(144), everyElement(startsWith('第0页视频')));
+    expect(paged.skip(144).take(144), everyElement(startsWith('第1页视频')));
+    expect(paged.skip(288), everyElement(startsWith('第2页视频')));
+  });
+
+  test('电视端隐藏仅用于首页推荐保留旧数据的两个设置', () {
+    final switches = recommendSettings
+        .whereType<SwitchModel>()
+        .where(
+          (item) =>
+              item.setKey == SettingBoxKey.enableSaveLastData ||
+              item.setKey == SettingBoxKey.savedRcmdTip,
+        )
+        .toList();
+    expect(switches, hasLength(2));
+    for (final item in switches) {
+      expect(item.tvHidden, PlatformUtils.isTv, reason: item.title);
+    }
+    final visible = filterSettingsForPlatform(
+      recommendSettings,
+      isTv: PlatformUtils.isTv,
+    ).map((item) => item.effectiveTitle).toList();
+    for (final item in switches) {
+      expect(
+        visible.contains(item.title),
+        PlatformUtils.isTv ? isFalse : isTrue,
+        reason: '${item.title} 只在非电视端保留入口',
+      );
+    }
+  });
 }
 
 // ── 真实页面夹具 ───────────────────────────────────────────────────────────
@@ -372,22 +553,53 @@ class _RecordingRcmdController extends RcmdController {
   }
 }
 
-List<dynamic> _videoItems() {
+/// 按请求顺序返回预设响应，用来验证刷新替换与分页行为。
+class _ScriptedRcmdController extends RcmdController {
+  _ScriptedRcmdController(this.responses, {this.tvMode = true});
+
+  final List<LoadingState<dynamic>> responses;
+  final bool tvMode;
+  final List<int> fetchPages = <int>[];
+  int _cursor = 0;
+
+  @override
+  bool get isTvMode => tvMode;
+
+  int get fetches => fetchPages.length;
+
+  @override
+  Future<LoadingState<dynamic>> customGetData() async {
+    fetchPages.add(page);
+    final index = _cursor < responses.length ? _cursor++ : responses.length - 1;
+    return responses[index];
+  }
+}
+
+List<String> _titles(LoadingState<List<dynamic>?> state) {
+  final items = state.dataOrNull;
+  if (items == null) return const <String>[];
+  return [for (final item in items) (item as RcmdVideoItemModel).title];
+}
+
+List<dynamic> _videoItems({
+  String titlePrefix = '接线测试',
+  int idBase = 1000,
+}) {
   // Keep the test's viewport away from the production prefetch zone. Request
   // counts below are for explicit menu refresh, not for fetching more rows.
   return List<dynamic>.generate(
     144,
     (index) => RcmdVideoItemModel.fromJson({
-      'id': 1000 + index,
+      'id': idBase + index,
       'bvid': 'BV1xx411c7m${index.toString().padLeft(2, '0')}',
-      'cid': 2000 + index,
+      'cid': idBase + 1000 + index,
       'goto': 'av',
       'uri': null,
       'pic': 'https://flora.local/cover/${index % 6}.jpg',
-      'title': '接线测试视频 $index',
+      'title': '${titlePrefix}视频 $index',
       'duration': 120 + index,
       'pubdate': 1700000000 + index,
-      'owner': {'mid': 100 + index, 'name': '接线测试 UP $index'},
+      'owner': {'mid': idBase + 100 + index, 'name': '接线测试 UP $index'},
       'stat': {'view': 10000 + index, 'like': 100, 'danmaku': 10},
       'is_followed': 0,
     }),

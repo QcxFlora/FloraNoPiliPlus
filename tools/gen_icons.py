@@ -9,6 +9,7 @@
 没有渐变、没有光晕、没有明暗层次。平涂。
 
 用法：python tools/gen_icons.py [--preview]
+手机亮色资源由 phone/tools/recolor_phone_icons.py 生成，不覆盖。
 """
 from __future__ import annotations
 
@@ -35,7 +36,6 @@ DENSITIES = {
 }
 
 ANDROID_RES = os.path.join(ROOT, "android", "app", "src", "main", "res")
-PHONE_RES = os.path.join(ROOT, "phone", "assets", "icon", "res")
 
 # 「の」的墨迹高度 / 图标边长。参考的原版 P 是 0.62，但「の」比 P 宽，
 # 同比例下会显得挤，收到 0.54。
@@ -154,18 +154,14 @@ def main() -> None:
     preview = "--preview" in sys.argv
     print("图标（深粉圆盘 + 亮粉の）：")
     for density, (legacy, foreground) in DENSITIES.items():
-        for base in (ANDROID_RES, PHONE_RES):
-            save(make_icon(legacy), os.path.join(base, f"mipmap-{density}", "ic_launcher.png"))
-            save(
-                make_foreground(foreground),
-                os.path.join(base, f"mipmap-{density}", "ic_launcher_fg.png"),
-            )
+        base = os.path.join(ANDROID_RES, f"mipmap-{density}")
+        save(make_icon(legacy), os.path.join(base, "ic_launcher.png"))
+        save(make_foreground(foreground), os.path.join(base, "ic_launcher_fg.png"))
 
     print("banner / 商店图：")
     banner = make_banner()
     for dpi in ("xhdpi", "xxhdpi"):
         save(banner, os.path.join(ANDROID_RES, f"drawable-{dpi}", "app_banner.png"))
-    save(make_icon(512), os.path.join(ROOT, "phone", "assets", "icon", "playstore.png"))
 
     print("启动图：")
     for density, size in {

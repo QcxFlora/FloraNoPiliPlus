@@ -37,7 +37,7 @@ jobs:
                   # 保留 Flutter 模板 minSdk（相机插件要求 Android API 23 或更新）。
                   sed -i 's/android:label="flora_phone"/android:label="Flora 配对"/' \
                     phone/android/app/src/main/AndroidManifest.xml
-                  # 图标：粉色 の（Android 26+ 走自适应图标）
+                  # 图标：浅粉底 Flora の（Android 26+ 走自适应图标）
                   rm -rf phone/android/app/src/main/res/mipmap-*
                   cp -r phone/assets/icon/res/. phone/android/app/src/main/res/
 
@@ -80,5 +80,7 @@ jobs:
             - name: 上传
               uses: actions/upload-artifact@v7
               with:
+                  archive: false
                   name: Phone_universal
                   path: FloraNoPiliPlus_Phone_universal.apk
+                  if-no-files-found: error

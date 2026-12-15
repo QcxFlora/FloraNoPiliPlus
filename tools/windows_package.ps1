@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Bundle,
-    [Parameter(Mandatory)][string]$Zip
+    [Parameter(Mandatory)][string]$Zip,
+    [string]$ExpectedPublisherSubject
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,7 +33,30 @@ function Assert-X64Pe([System.IO.FileInfo]$File) {
 $root = (Get-Item -LiteralPath $Bundle).FullName
 $zipPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Zip)
 $apps = @(Get-ChildItem -LiteralPath $root -File -Filter '*.exe')
-if ($apps.Count -ne 1) { throw "Expected one app executable at the bundle root; found $($apps.Count)" }
+if ($apps.Count -ne 1 -or $apps[0].Name -ne 'flora_no_pili_plus.exe') {
+    throw 'Expected the Flora executable at the bundle root'
+}
+$launcher = $apps[0].FullName
+$brand = 'Flora' + [char]0x306E + 'PiliPlus'
+$version = [Diagnostics.FileVersionInfo]::GetVersionInfo($launcher)
+if ($version.CompanyName -ne 'QcxFlora' -or $version.ProductName -ne $brand -or $version.FileDescription -ne $brand) {
+    throw 'The launcher was built without Flora product metadata'
+}
+$trayIcon = Join-Path $root 'data/flutter_assets/assets/images/logo/ico/app_icon.ico'
+$sourceIcon = Join-Path $PSScriptRoot '../assets/images/logo/ico/app_icon.ico'
+if ((Get-FileHash -LiteralPath $trayIcon).Hash -ne (Get-FileHash -LiteralPath $sourceIcon).Hash) {
+    throw 'The bundled tray icon does not match the Flora icon'
+}
+$signature = Get-AuthenticodeSignature -LiteralPath $launcher
+if ($ExpectedPublisherSubject) {
+    if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or
+        $signature.SignerCertificate.Subject -cne $ExpectedPublisherSubject) {
+        throw "Expected a valid, timestamped Authenticode signature from the configured publisher. Status: $($signature.Status)"
+    }
+    Write-Host "Verified Authenticode publisher: $($signature.SignerCertificate.Subject)"
+} else {
+    Write-Host "Launcher Authenticode status: $($signature.Status)"
+}
 
 # Flutter AOT + plugin DLLs, media_kit's bundled libraries, WebView2 and nativeapi's FFI asset.
 $required = @(

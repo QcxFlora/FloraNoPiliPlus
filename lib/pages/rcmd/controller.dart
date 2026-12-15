@@ -5,6 +5,7 @@ import 'package:PiliPlus/pages/common/common_controller.dart'
     show RefreshImplMixin;
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 
 class RcmdController extends CommonListController with RefreshImplMixin {
@@ -15,6 +16,11 @@ class RcmdController extends CommonListController with RefreshImplMixin {
 
   int? lastRefreshAt;
   late bool savedRcmdTip = Pref.savedRcmdTip;
+
+  /// 电视端（Android TV、Windows TV、虚拟 TV）刷新时整体换成新一批内容，
+  /// 不保留旧数据也不插旧位置提示。保留为可覆写 getter，测试可在 TV
+  /// 构建下覆盖为非电视分支。
+  bool get isTvMode => PlatformUtils.isTv;
 
   @override
   bool get isEnd => false;
@@ -42,11 +48,18 @@ class RcmdController extends CommonListController with RefreshImplMixin {
 
   @override
   bool handleError(String? errMsg) {
-    return enableSaveLastData;
+    if (!isTvMode) return enableSaveLastData;
+    // 首次加载失败要显示重试；一次刷新失败可以继续浏览已加载卡片。
+    return loadingState.value.dataOrNull?.isNotEmpty == true;
   }
 
   @override
   void handleListResponse(List dataList) {
+    if (isTvMode) {
+      // 电视端真实刷新：新页直接替换旧列表，不拼旧页、不留旧位置。
+      lastRefreshAt = null;
+      return;
+    }
     if (enableSaveLastData && page == 0) {
       if (loadingState.value case Success(:final response)) {
         if (response != null && response.isNotEmpty) {
@@ -66,9 +79,16 @@ class RcmdController extends CommonListController with RefreshImplMixin {
   @override
   Future<void> onRefresh() async {
     if (isLoading) return;
+    final previousPage = page;
+    final previousState = loadingState.value;
     page = 0;
     isEnd = false;
-    return queryData();
+    if (isTvMode) lastRefreshAt = null;
+    await queryData();
+    if (isTvMode && identical(previousState, loadingState.value)) {
+      // 失败时保留的旧列表仍从它原来的页码继续分页。
+      page = previousPage;
+    }
   }
 
   void toTopAndRefresh() {

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flora_phone/main.dart';
+import 'package:flora_phone/video_page.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -74,9 +75,29 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('扫码配对后可开启'), findsOneWidget);
+    expect(find.text('开始保活'), findsOneWidget);
+    expect(find.byType(KeepAliveVideo), findsNothing);
+    expect(find.byType(AndroidView), findsNothing);
     final cover = find.byWidgetPredicate(
       (widget) => widget is Image && widget.semanticLabel == '白热封面',
     );
+    expect(cover, findsNothing);
+    await _capture(tester, dir, '01_pairing.png');
+
+    Session.client = _ReviewClient();
+    Session.tvName = 'Flora 演示设备';
+    await tester.tap(find.byIcon(FluentIcons.globe));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(FluentIcons.link));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开始保活'));
+    await tester.pumpAndSettle();
+    expect(find.text('正在播放并保持连接'), findsOneWidget);
+    expect(find.text('取消静音'), findsOneWidget);
+    expect(find.byType(KeepAliveVideo), findsOneWidget);
+    // Review renders on Windows use the cover; playback state is supplied by the fake service.
+    expect(find.byType(AndroidView), findsNothing);
+    expect(cover, findsOneWidget);
     await tester.runAsync(
       () => precacheImage(
         tester.widget<Image>(cover).image,
@@ -92,20 +113,6 @@ void main() {
           .image,
       isNotNull,
     );
-    await _capture(tester, dir, '01_pairing.png');
-
-    Session.client = _ReviewClient();
-    Session.tvName = 'Flora 演示设备';
-    await tester.tap(find.byIcon(FluentIcons.globe));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(FluentIcons.link));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('开启保活'));
-    await tester.pumpAndSettle();
-    expect(find.text('正在播放并保持连接'), findsOneWidget);
-    expect(find.text('取消静音'), findsOneWidget);
-    // Review renders on Windows use the cover; playback state is supplied by the fake service.
-    expect(find.byType(AndroidView), findsNothing);
     await _capture(tester, dir, '02_keepalive.png');
 
     await tester.tap(find.byIcon(FluentIcons.globe));

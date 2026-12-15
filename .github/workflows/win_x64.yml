@@ -3,6 +3,11 @@ name: Windows x64 portable ZIP
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign the launcher using the configured public-trust certificate profile
+        type: boolean
+        default: false
   push:
     branches:
       - test/windows-x64-portable
@@ -46,6 +51,7 @@ jobs:
             Copy-Item "$template/windows/*" windows -Recurse -Force
           }
           Get-Command nuget -ErrorAction Stop | Out-Null # Required by flutter_inappwebview_windows.
+          & ./tools/windows_branding.ps1
 
       - name: Apply project Flutter and package patches
         run: |
@@ -78,11 +84,109 @@ jobs:
           }
 
       - name: Package and verify portable ZIP
+        env:
+          SIGN_LAUNCHER: ${{ github.event_name == 'workflow_dispatch' && inputs.sign }}
         run: |
-          & ./tools/windows_package.ps1 -Bundle build/windows/x64/runner/Release -Zip (Join-Path $env:RUNNER_TEMP 'FloraNoPiliPlus_Windows_x64.zip')
+          $archive = if ($env:SIGN_LAUNCHER -eq 'true') { 'FloraNoPiliPlus_Windows_x64_Unsigned.zip' } else { 'FloraNoPiliPlus_Windows_x64.zip' }
+          & ./tools/windows_package.ps1 -Bundle build/windows/x64/runner/Release -Zip (Join-Path $env:RUNNER_TEMP $archive)
 
-      - name: Upload ZIP to this Actions run
+      - name: Upload unsigned test ZIP
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.sign }}
         uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          name: FloraNoPiliPlus_Windows_x64.zip
+          path: ${{ runner.temp }}/FloraNoPiliPlus_Windows_x64.zip
+          if-no-files-found: error
+
+      - name: Pass ZIP to signing job
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign }}
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          name: FloraNoPiliPlus_Windows_x64_Unsigned.zip
+          path: ${{ runner.temp }}/FloraNoPiliPlus_Windows_x64_Unsigned.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-windows-app:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign }}
+    needs: build-windows-app
+    runs-on: windows-2022
+    environment: windows-code-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check signing configuration
+        shell: pwsh
+        env:
+          FLORA_CERT_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          FLORA_CERT_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          FLORA_CERT_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          FLORA_CERT_SUBJECT: ${{ vars.ARTIFACT_SIGNING_SUBJECT }}
+          FLORA_AZURE_CLIENT: ${{ vars.ARTIFACT_SIGNING_CLIENT_ID }}
+          FLORA_AZURE_TENANT: ${{ vars.ARTIFACT_SIGNING_TENANT_ID }}
+          FLORA_AZURE_SUBSCRIPTION: ${{ vars.ARTIFACT_SIGNING_SUBSCRIPTION_ID }}
+        run: |
+          foreach ($name in ('FLORA_CERT_PROFILE', 'FLORA_CERT_ACCOUNT', 'FLORA_CERT_ENDPOINT', 'FLORA_CERT_SUBJECT', 'FLORA_AZURE_CLIENT', 'FLORA_AZURE_TENANT', 'FLORA_AZURE_SUBSCRIPTION')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Missing $name in the windows-code-signing environment. See tools/windows-signing.md."
+            }
+          }
+          if ($env:FLORA_CERT_ENDPOINT -notmatch '^https://[a-z0-9]+\.codesigning\.azure\.net/?$') {
+            throw 'Expected the HTTPS endpoint of the Artifact Signing region'
+          }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: FloraNoPiliPlus_Windows_x64_Unsigned.zip
+          path: ${{ runner.temp }}/flora-unsigned
+
+      - name: Extract the portable bundle
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath (Join-Path $env:RUNNER_TEMP 'flora-unsigned/FloraNoPiliPlus_Windows_x64_Unsigned.zip') -DestinationPath (Join-Path $env:RUNNER_TEMP 'flora-to-sign')
+
+      - name: Authenticate to the signing service with OIDC
+        uses: Azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        env:
+          AZURE_CORE_OUTPUT: none
+        with:
+          client-id: ${{ vars.ARTIFACT_SIGNING_CLIENT_ID }}
+          tenant-id: ${{ vars.ARTIFACT_SIGNING_TENANT_ID }}
+          subscription-id: ${{ vars.ARTIFACT_SIGNING_SUBSCRIPTION_ID }}
+
+      - name: Sign Flora launcher with a timestamp
+        uses: Azure/artifact-signing-action@b443cf8ea4124818d2ea9f043cba29fc3ec47b16 # v1.2.0
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ runner.temp }}/flora-to-sign/flora_no_pili_plus.exe
+          description: Flora no PiliPlus
+          description-url: https://github.com/QcxFlora/FloraNoPiliPlus
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+          cache-dependencies: false
+
+      - name: Verify publisher and package the signed ZIP
+        shell: pwsh
+        env:
+          FLORA_CERT_SUBJECT: ${{ vars.ARTIFACT_SIGNING_SUBJECT }}
+        run: |
+          $bundle = Join-Path $env:RUNNER_TEMP 'flora-to-sign'
+          $zip = Join-Path $env:RUNNER_TEMP 'FloraNoPiliPlus_Windows_x64.zip'
+          & ./tools/windows_package.ps1 -Bundle $bundle -Zip $zip -ExpectedPublisherSubject $env:FLORA_CERT_SUBJECT
+
+      - name: Upload signed ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           archive: false
           name: FloraNoPiliPlus_Windows_x64.zip

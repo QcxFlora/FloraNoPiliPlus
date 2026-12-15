@@ -2,4 +2,5 @@
 <resources>
     <color name="ic_launcher_foreground">#FFFFE8F0</color>
     <color name="ic_launcher_background">#FF28101C</color>
+    <color name="flora_launcher_plate">#FF4A1D2E</color>
 </resources>

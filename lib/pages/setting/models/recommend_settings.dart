@@ -3,6 +3,7 @@ import 'package:PiliPlus/models/common/rcmd_source.dart';
 import 'package:PiliPlus/pages/rcmd/controller.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/recommend_filter.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -25,6 +26,7 @@ List<SettingsModel> get recommendSettings => [
     leading: const Icon(Icons.refresh),
     setKey: SettingBoxKey.enableSaveLastData,
     defaultVal: true,
+    tvHidden: PlatformUtils.isTv,
     onChanged: (value) {
       try {
         Get.find<RcmdController>()
@@ -41,6 +43,7 @@ List<SettingsModel> get recommendSettings => [
     leading: const Icon(Icons.tips_and_updates_outlined),
     setKey: SettingBoxKey.savedRcmdTip,
     defaultVal: true,
+    tvHidden: PlatformUtils.isTv,
     onChanged: (value) {
       try {
         Get.find<RcmdController>()

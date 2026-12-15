@@ -8,7 +8,6 @@ import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_centered_grid.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_v.dart';
 import 'package:PiliPlus/http/loading_state.dart';
-import 'package:PiliPlus/models/model_rec_video_item.dart';
 import 'package:PiliPlus/pages/rcmd/controller.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -66,10 +65,7 @@ class RcmdPageState extends State<RcmdPage> with AutomaticKeepAliveClientMixin {
                   _tvHeader(),
                   Expanded(
                     child: Obx(
-                      () => _buildTvBody(
-                        colorScheme,
-                        controller.loadingState.value,
-                      ),
+                      () => _buildTvBody(controller.loadingState.value),
                     ),
                   ),
                 ],
@@ -146,12 +142,8 @@ class RcmdPageState extends State<RcmdPage> with AutomaticKeepAliveClientMixin {
     mainAxisExtent: MediaQuery.textScalerOf(context).scale(90),
   );
 
-  Widget _buildTvBody(
-    ColorScheme colorScheme,
-    LoadingState<List<dynamic>?> state,
-  ) => switch (state) {
+  Widget _buildTvBody(LoadingState<List<dynamic>?> state) => switch (state) {
     Success(response: final items?) when items.isNotEmpty => _buildTvGrid(
-      colorScheme,
       items,
     ),
     Loading() => _scrollBody(
@@ -183,86 +175,49 @@ class RcmdPageState extends State<RcmdPage> with AutomaticKeepAliveClientMixin {
   };
 
   void _refreshFromMarker() {
-    if (PlatformUtils.isTv && (_refreshing || controller.isLoading)) return;
     controller
       ..animateToTop()
       ..onRefresh();
   }
 
-  Widget _buildTvGrid(ColorScheme colorScheme, List<dynamic> items) {
-    final lastRefreshAt = controller.lastRefreshAt;
-    final marker =
-        lastRefreshAt != null &&
-            lastRefreshAt >= 0 &&
-            lastRefreshAt <= items.length
-        ? lastRefreshAt
-        : null;
-    int itemIndex(int index) =>
-        marker != null && index > marker ? index - 1 : index;
-    BaseRcmdVideoItemModel videoAt(int index) => items[itemIndex(index)];
-
-    void activate(int index, {bool autoPlay = false}) {
-      if (index == marker) {
-        if (autoPlay) _refreshFromMarker();
-      } else {
-        VideoCardV.openVideo(videoAt(index), autoPlay: autoPlay);
-      }
-    }
-
+  Widget _buildTvGrid(List<dynamic> items) {
     return TvCenteredGrid(
       focusLabel: '推荐视频网格',
       controller: controller.scrollController,
       padding: const EdgeInsets.only(bottom: _bottomPadding),
-      itemCount: items.length + (marker == null ? 0 : 1),
-      itemBuilder: (context, index) {
-        if (index == marker) {
-          return _refreshMarker(
-            colorScheme,
-            _refreshFromMarker,
-            longPress: true,
-          );
-        }
-        final actualIndex = itemIndex(index);
-        return VideoCardV(
-          videoItem: videoAt(index),
-          onRemove: () {
-            final lastRefreshAt = controller.lastRefreshAt;
-            if (lastRefreshAt != null && actualIndex < lastRefreshAt) {
-              controller.lastRefreshAt = lastRefreshAt - 1;
-            }
-            controller.loadingState
-              ..value.data!.removeAt(actualIndex)
-              ..refresh();
-          },
-        );
-      },
-      onActivate: activate,
-      onLongActivate: (index) => activate(index, autoPlay: true),
+      itemCount: items.length,
+      itemBuilder: (context, index) => VideoCardV(
+        videoItem: items[index],
+        onRemove: () {
+          controller.loadingState
+            ..value.data!.removeAt(index)
+            ..refresh();
+        },
+      ),
+      onActivate: (index) => VideoCardV.openVideo(items[index]),
+      onLongActivate: (index) =>
+          VideoCardV.openVideo(items[index], autoPlay: true),
       onLoadMore: () async {
         if (!_refreshing) await controller.onLoadMore();
       },
     );
   }
 
-  Widget _refreshMarker(
-    ColorScheme colorScheme,
-    VoidCallback onRefresh, {
-    bool longPress = false,
-  }) => GestureDetector(
-    onTap: longPress ? null : onRefresh,
-    onLongPress: longPress ? onRefresh : null,
-    child: Card(
-      child: Container(
-        alignment: Alignment.center,
-        padding: const .symmetric(horizontal: 10),
-        child: Text(
-          longPress ? '上次看到这里\n长按刷新' : '上次看到这里\n点击刷新',
-          textAlign: .center,
-          style: TextStyle(color: colorScheme.onSurfaceVariant),
+  Widget _refreshMarker(ColorScheme colorScheme, VoidCallback onRefresh) =>
+      GestureDetector(
+        onTap: onRefresh,
+        child: Card(
+          child: Container(
+            alignment: Alignment.center,
+            padding: const .symmetric(horizontal: 10),
+            child: Text(
+              '上次看到这里\n点击刷新',
+              textAlign: .center,
+              style: TextStyle(color: colorScheme.onSurfaceVariant),
+            ),
+          ),
         ),
-      ),
-    ),
-  );
+      );
 
   Widget _buildBody(
     ColorScheme colorScheme,

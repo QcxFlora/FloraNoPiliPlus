@@ -112,7 +112,7 @@ class _AboutPageState extends State<AboutPage> {
               height: 150,
               excludeFromSemantics: true,
               cacheWidth: 150.cacheSize(context),
-              Assets.logo,
+              Assets.floraLogo,
             ),
           ),
           ListTile(
