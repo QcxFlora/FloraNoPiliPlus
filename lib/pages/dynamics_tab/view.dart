@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_sliver_prefetch.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamics_type.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
@@ -28,6 +30,7 @@ class _DynamicsTabPageState extends State<DynamicsTabPage>
     with AutomaticKeepAliveClientMixin, DynMixin {
   final dynamicsController = Get.putOrFind(DynamicsController.new);
   late final DynamicsTabController controller;
+  final _tvPrefetch = TvSliverPrefetch(leadItems: 8);
 
   @override
   bool get wantKeepAlive => true;
@@ -49,6 +52,7 @@ class _DynamicsTabPageState extends State<DynamicsTabPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final tv = TvBrowseScope.maybeOf(context) != null;
     return refreshIndicator(
       key: controller.refreshKey,
       onRefresh: onRefresh,
@@ -59,7 +63,7 @@ class _DynamicsTabPageState extends State<DynamicsTabPage>
           SliverPadding(
             padding: const EdgeInsets.only(bottom: 100),
             sliver: buildPage(
-              Obx(() => _buildBody(controller.loadingState.value)),
+              Obx(() => _buildBody(controller.loadingState.value, tv: tv)),
             ),
           ),
         ],
@@ -67,7 +71,10 @@ class _DynamicsTabPageState extends State<DynamicsTabPage>
     );
   }
 
-  Widget _buildBody(LoadingState<List<DynamicItemModel>?> loadingState) {
+  Widget _buildBody(
+    LoadingState<List<DynamicItemModel>?> loadingState, {
+    required bool tv,
+  }) {
     return switch (loadingState) {
       Loading() => dynSkeleton,
       Success(:final response) =>
@@ -77,13 +84,14 @@ class _DynamicsTabPageState extends State<DynamicsTabPage>
                       crossAxisSpacing: 4,
                       gridDelegate: dynGridDelegate,
                       delegate: SliverChildBuilderDelegate(
-                        (context, index) => _itemBuilder(response, index),
+                        (context, index) =>
+                            _itemBuilder(context, response, index, tv: tv),
                         childCount: response.length,
                       ),
                     )
                   : SliverList.builder(
                       itemBuilder: (context, index) =>
-                          _itemBuilder(response, index),
+                          _itemBuilder(context, response, index, tv: tv),
                       itemCount: response.length,
                     )
             : HttpError(onReload: controller.onReload),
@@ -94,8 +102,21 @@ class _DynamicsTabPageState extends State<DynamicsTabPage>
     };
   }
 
-  Widget _itemBuilder(List<DynamicItemModel> list, int index) {
-    if (index == list.length - 1) {
+  Widget _itemBuilder(
+    BuildContext context,
+    List<DynamicItemModel> list,
+    int index, {
+    required bool tv,
+  }) {
+    if (tv) {
+      _tvPrefetch.observe(
+        context,
+        list,
+        index,
+        canLoad: () => !controller.isLoading && !controller.isEnd,
+        load: controller.onLoadMore,
+      );
+    } else if (index == list.length - 1) {
       controller.onLoadMore();
     }
     final item = list[index];

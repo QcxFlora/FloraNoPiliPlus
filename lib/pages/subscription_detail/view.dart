@@ -134,6 +134,7 @@ class _SubDetailPageState extends State<SubDetailPage>
                     onPushSubVideo(response[index]);
                   },
                   onLoadMore: controller.onLoadMore,
+                  hasMore: () => !controller.isEnd,
                   padding: EdgeInsets.fromLTRB(
                     16 + padding.left,
                     12,

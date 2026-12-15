@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
@@ -64,12 +67,31 @@ class NetworkImgLayer extends StatelessWidget {
     required bool isEmote,
     required bool isAvatar,
   }) {
+    final compactTvCover =
+        PlatformUtils.isTv &&
+        PlatformUtils.isMobile &&
+        type == ImageType.def &&
+        width > 0 &&
+        width <= 480 &&
+        height > 0 &&
+        height <= 320;
+    int? decodeSize(double extent) {
+      if (!compactTvCover) return extent.cacheSize(context);
+      final dpr = math.min(MediaQuery.devicePixelRatioOf(context), 1.25);
+      return math.max(1, (extent * dpr).round());
+    }
+
     int? memCacheWidth, memCacheHeight;
     if (cacheWidth ?? width <= height) {
-      memCacheWidth = width.cacheSize(context);
+      memCacheWidth = decodeSize(width);
     } else {
-      memCacheHeight = height.cacheSize(context);
+      memCacheHeight = decodeSize(height);
     }
+    Widget placeholder(BuildContext context) =>
+        getPlaceHolder?.call() ??
+        (compactTvCover
+            ? ColoredBox(color: ColorScheme.of(context).surfaceContainerHighest)
+            : _placeholder(context, isEmote: isEmote, isAvatar: isAvatar));
     return CachedNetworkImage(
       gaplessPlayback: true,
       imageUrl: ImageUtils.thumbnailUrl(src, quality),
@@ -79,12 +101,10 @@ class NetworkImgLayer extends StatelessWidget {
       memCacheHeight: memCacheHeight,
       fit: fit,
       alignment: alignment,
-      fadeOutDuration: fadeOutDuration,
-      fadeInDuration: fadeInDuration,
+      fadeOutDuration: compactTvCover ? Duration.zero : fadeOutDuration,
+      fadeInDuration: compactTvCover ? Duration.zero : fadeInDuration,
       filterQuality: FilterQuality.low,
-      placeholder: (_, _) =>
-          getPlaceHolder?.call() ??
-          _placeholder(context, isEmote: isEmote, isAvatar: isAvatar),
+      placeholder: (context, _) => placeholder(context),
       errorBuilder: (_, _, _) =>
           _placeholder(context, isEmote: isEmote, isAvatar: isAvatar),
       colorBlendMode: reduce ? BlendMode.modulate : null,

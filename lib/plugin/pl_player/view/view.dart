@@ -884,7 +884,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       .subtitle,
       .speed,
       if (isNotFileSource && flag) .qa,
-      // 电视端的窗口全屏入口由 TvPlayerControls 提供。
+      // 电视模式在起播和续播时自动全屏。
       if (!plPlayerController.isDesktopPip && !PlatformUtils.isTv) .fullscreen,
     ];
     return PlayerBar(
@@ -1128,6 +1128,15 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   }
 
   void _onTapUp(TapUpDetails details) {
+    if (widget.tvOverlay != null &&
+        !isFullScreen &&
+        !plPlayerController.isLive &&
+        !plPlayerController.playerStatus.isPlaying &&
+        !plPlayerController.controlsLock.value &&
+        _suspendedDm == null) {
+      unawaited(plPlayerController.onDoubleTapCenter());
+      return;
+    }
     switch (details.kind) {
       case ui.PointerDeviceKind.mouse when PlatformUtils.isDesktop:
         plPlayerController.onDoubleTapCenter();

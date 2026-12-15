@@ -208,6 +208,7 @@ class _FavDetailPageState extends State<FavDetailPage>
                       _TvFavVideoCard(item: response[index]),
                   onActivate: _activateTv,
                   onLoadMore: controller.onLoadMore,
+                  hasMore: () => !controller.isEnd,
                   padding: EdgeInsets.fromLTRB(
                     16 + padding.left,
                     12,

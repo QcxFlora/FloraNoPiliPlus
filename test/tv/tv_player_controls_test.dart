@@ -51,7 +51,7 @@ void main() {
     final host = await _pumpHost(tester, player);
     expect(_isHidden(tester), isTrue);
     final bottom = _control('bottom-hud');
-    for (final id in ['episodes', 'quality', 'danmaku', 'fullscreen']) {
+    for (final id in ['episodes', 'quality', 'danmaku']) {
       expect(
         find.descendant(of: bottom, matching: _control(id)),
         findsOneWidget,
@@ -153,29 +153,27 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('窗口全屏入口调用实际动作并在全屏移除，焦点回中心', (tester) async {
-    final player = _PlayerControllerProbe();
-    await _pumpHost(tester, player);
-    await _open(tester);
-    await _key(tester, _down);
-    await _key(tester, _left);
-    _expectFocus(tester, 'fullscreen');
-    await _key(tester, _enter);
-    expect(player.fullscreenRequests, [true]);
-    expect(player.isFullScreen.value, isTrue);
-    expect(_isHidden(tester), isFalse);
-    expect(_control('fullscreen'), findsNothing);
-    expect(find.text('退出全屏'), findsNothing);
-    _expectNoSeekButtons();
-    _expectFocus(tester, 'center');
-    await _key(tester, _down);
-    _expectFocus(tester, 'danmaku');
-    await _key(tester, _right);
-    _expectFocus(tester, 'episodes');
-    await _key(tester, _right);
-    _expectFocus(tester, 'quality');
-    await _unmount(tester);
-  });
+  for (final fullScreen in [false, true]) {
+    testWidgets('全屏按钮已移除且底栏焦点只在三个功能之间移动（全屏=$fullScreen）', (tester) async {
+      final player = _PlayerControllerProbe(initialStatus: PlayerStatus.playing)
+        ..isFullScreen.value = fullScreen;
+      await _pumpHost(tester, player);
+      await _open(tester);
+      expect(_control('fullscreen'), findsNothing);
+      expect(find.text('全屏'), findsNothing);
+      expect(find.text('退出全屏'), findsNothing);
+      _expectNoSeekButtons();
+      await _key(tester, _down);
+      _expectFocus(tester, 'episodes');
+      await _key(tester, _left);
+      _expectFocus(tester, 'danmaku');
+      await _key(tester, _right);
+      _expectFocus(tester, 'episodes');
+      await _key(tester, _right);
+      _expectFocus(tester, 'quality');
+      await _unmount(tester);
+    });
+  }
 
   testWidgets('窗口菜单和 Back 收起覆盖层，四秒自动隐藏', (tester) async {
     final player = _PlayerControllerProbe();
@@ -204,7 +202,7 @@ void main() {
   ]) {
     testWidgets('$description 一次退出全屏并留在视频路由', (tester) async {
       realController
-        ..playerStatus = PlayerStatus.paused
+        ..playerStatus = locked ? PlayerStatus.playing : PlayerStatus.paused
         ..dataStatus.value = DataStatus.loaded
         ..isFullScreen.value = true
         ..controlsLock.value = locked
@@ -224,13 +222,15 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(realController.isFullScreen.value, isFalse);
+      expect(realController.playerStatus, PlayerStatus.paused);
+      expect(realController.isExitingFullScreenOnBack, isFalse);
       expect(realController.controlsLock.value, isFalse);
       expect(realController.showControls.value, isFalse);
       expect(find.byKey(_videoPageKey), findsOneWidget);
       expect(host.navigator.canPop(), isTrue);
       expect(host.playerFocus.hasPrimaryFocus, isTrue);
       expect(_isHidden(tester), isTrue);
-      expect(_control('fullscreen'), findsOneWidget);
+      expect(_control('fullscreen'), findsNothing);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -394,7 +394,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('320 窄视窗四个底栏按钮可见且焦点按顺序环绕', (tester) async {
+  testWidgets('320 窄视窗三个底栏按钮可见且焦点按顺序环绕', (tester) async {
     const size = Size(320, 180);
     final player = _PlayerControllerProbe();
     await _pumpHost(tester, player, size: size);
@@ -404,7 +404,6 @@ void main() {
       'episodes',
       'quality',
       'danmaku',
-      'fullscreen',
       'episodes',
     ]) {
       _expectFocus(tester, id);
@@ -422,7 +421,7 @@ void main() {
   });
 
   for (final preloaded in [false, true]) {
-    testWidgets('首个 OK 真正起播才全屏（已预初始化=$preloaded）', (tester) async {
+    testWidgets('OK 起播、Back 退出、OK 重新全屏（已预初始化=$preloaded）', (tester) async {
       final player = _PlayerControllerProbe(hasNativePlayer: false)
         ..emitPlayingOnPlay = false;
       final video = _VideoControllerProbe(player);
@@ -477,7 +476,15 @@ void main() {
       expect(host.playerFocus.hasPrimaryFocus, isTrue);
       await _key(tester, _enter);
       expect(player.playerStatus, PlayerStatus.playing);
-      expect(player.fullscreenRequests, [true, false]);
+      expect(player.fullscreenRequests, [true, false, true]);
+      expect(player.isFullScreen.value, isTrue);
+      expect(player.playCount, 1);
+      expect(video.queryFlags, [false]);
+      await _key(tester, _back);
+      expect(player.isFullScreen.value, isFalse);
+      expect(player.playerStatus, PlayerStatus.paused);
+      expect(host.playerFocus.hasPrimaryFocus, isTrue);
+      expect(find.byKey(_videoPageKey), findsOneWidget);
       await _unmount(tester);
     });
   }
@@ -614,6 +621,8 @@ class _PlayerControllerProbe extends Fake implements PlPlayerController {
   @override
   bool get processing => false;
   @override
+  bool isExitingFullScreenOnBack = false;
+  @override
   bool autoEnterFullScreen = false;
   @override
   int? cid;
@@ -685,7 +694,10 @@ class _PlayerControllerProbe extends Fake implements PlPlayerController {
   @override
   bool exitFullScreenOnBack() {
     if (!isFullScreen.value) return false;
+    isExitingFullScreenOnBack = true;
+    emitStatus(PlayerStatus.paused);
     unawaited(triggerFullScreen(status: false));
+    isExitingFullScreenOnBack = false;
     return true;
   }
 }
@@ -767,10 +779,9 @@ VideoPlaybackStart _bindPlayback(
       onAttach?.call();
     },
   );
-  addTearDown(() {
-    video.plPlayerController.removeStatusLister(playback.onPlayerStatus);
-    playback.dispose();
-  });
+  addTearDown(
+    () => video.plPlayerController.removeStatusLister(playback.onPlayerStatus),
+  );
   return playback;
 }
 

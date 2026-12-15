@@ -489,7 +489,7 @@ class _VideoPlaceholder extends StatelessWidget {
 
 /// 只实现 `TvPlayerControls` 实际读取的字段；不创建媒体、不启动 mpv、不联网。
 /// 形状与真实 `PlPlayerController` 一致，但状态固定为全屏暂停、控件未锁定，
-/// 让三分区常驻且中心显示「播放」。
+/// 显示居中的继续播放三角和三个底栏动作。
 class _ProbePlayerController extends Fake implements PlPlayerController {
   @override
   PlayerStatus playerStatus = PlayerStatus.paused;
@@ -499,6 +499,9 @@ class _ProbePlayerController extends Fake implements PlPlayerController {
 
   @override
   final RxBool controlsLock = false.obs;
+
+  @override
+  bool get isExitingFullScreenOnBack => false;
 
   @override
   final Rx<DataStatus> dataStatus = Rx<DataStatus>(DataStatus.loaded);

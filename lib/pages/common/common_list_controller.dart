@@ -58,7 +58,8 @@ abstract class CommonListController<R, T> extends CommonController<R, T> {
   }
 
   @override
-  Future<void> onRefresh() {
+  Future<void> onRefresh() async {
+    if (isLoading) return;
     page = 1;
     isEnd = false;
     return super.onRefresh();

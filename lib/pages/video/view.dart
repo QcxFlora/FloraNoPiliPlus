@@ -96,17 +96,14 @@ class VideoPlaybackStart {
     this.video, {
     required this.isActive,
     required this.attachPlayer,
-    this.onTvFullScreenEntered,
   });
 
   final VideoDetailController video;
   final bool Function() isActive;
   final VoidCallback attachPlayer;
-  final VoidCallback? onTvFullScreenEntered;
   Future<void>? _sourceLoad;
-  StreamSubscription<bool>? _fullScreenSub;
   bool _starting = false;
-  bool _tvFullScreenPending = PlatformUtils.isTv;
+  bool _enteringTvFullScreen = false;
 
   PlPlayerController get _player => video.plPlayerController;
 
@@ -119,18 +116,7 @@ class VideoPlaybackStart {
       _player.videoPlayerController != null;
 
   Future<void> initialize({bool directPlayback = false}) {
-    if (PlatformUtils.isTv) {
-      if (directPlayback) video.autoPlay = true;
-      // Manual fullscreen also satisfies the one-time entry for this page.
-      _fullScreenSub ??= _player.isFullScreen.listen((fullScreen) {
-        if (fullScreen &&
-            _hasSource &&
-            _player.cid == video.cid.value &&
-            isActive()) {
-          _tvFullScreenPending = false;
-        }
-      });
-    }
+    if (PlatformUtils.isTv && directPlayback) video.autoPlay = true;
     if (video.autoPlay) attachPlayer();
     return _loadSource(autoFullScreenFlag: !PlatformUtils.isTv);
   }
@@ -142,40 +128,39 @@ class VideoPlaybackStart {
             _sourceLoad = null;
           });
 
-  /// Enter fullscreen once, when this page's media actually begins playing.
-  /// Loading, preloading, and later resumes after Back must not enter it.
+  /// Each start or resume from the detail view enters fullscreen once the
+  /// active media reports playback. Ignore late events during Back's pause.
   void onPlayerStatus(PlayerStatus status) {
-    if (!_tvFullScreenPending ||
+    if (!PlatformUtils.isTv ||
         !status.isPlaying ||
+        _enteringTvFullScreen ||
+        !isActive() ||
         !video.autoPlay ||
         !_hasSource ||
         _player.cid != video.cid.value ||
         _player.dataStatus.value != DataStatus.loaded ||
-        _player.videoPlayerController == null) {
+        _player.videoPlayerController == null ||
+        _player.isExitingFullScreenOnBack ||
+        _player.isDesktopPip ||
+        _player.isFullScreen.value) {
       return;
     }
-    _tvFullScreenPending = false;
-    if (!isActive() || _player.isDesktopPip || _player.isFullScreen.value) {
-      return;
-    }
+    _enteringTvFullScreen = true;
     unawaited(_enterTvFullScreen());
   }
 
   Future<void> _enterTvFullScreen() async {
-    await _player.triggerFullScreen(status: true);
-    if (isActive() && _player.isFullScreen.value) {
-      onTvFullScreenEntered?.call();
+    try {
+      await _player.triggerFullScreen(status: true);
+    } finally {
+      _enteringTvFullScreen = false;
     }
-  }
-
-  void dispose() {
-    _tvFullScreenPending = false;
-    _fullScreenSub?.cancel();
   }
 
   /// A preloaded source isn't a playing video. Let the first OK start it,
   /// and only let later presses toggle an already started player.
   bool canToggle() {
+    if (_player.isExitingFullScreenOnBack) return false;
     if (!_starting &&
         _sourceLoad == null &&
         !video.isQuerying &&
@@ -189,7 +174,7 @@ class VideoPlaybackStart {
   }
 
   Future<void> start() async {
-    if (_starting || !isActive()) return;
+    if (_starting || !isActive() || _player.isExitingFullScreenOnBack) return;
     _starting = true;
     final cid = video.cid.value;
     try {
@@ -203,6 +188,7 @@ class VideoPlaybackStart {
           cid != video.cid.value ||
           video.isQuerying ||
           _player.processing ||
+          _player.isExitingFullScreenOnBack ||
           !_hasSource) {
         return;
       }
@@ -243,13 +229,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   PlPlayerController? plPlayerController;
   late final _playbackStart = VideoPlaybackStart(
     videoDetailController,
-    isActive: () =>
-        mounted && isShowing && ModalRoute.isCurrentOf(context) == true,
+    isActive: _isCurrentVideoPage,
     attachPlayer: _attachPlayer,
-    onTvFullScreenEntered: () {
-      if (!tvPlayerFocusNode.hasFocus) tvFocusPlayer();
-    },
   );
+  StreamSubscription<bool>? _tvFullScreenSub;
+
+  bool _isCurrentVideoPage() =>
+      mounted && isShowing && ModalRoute.isCurrentOf(context) == true;
 
   /// 电视端大号覆盖控制层：播放器按键时由 PlayerFocus 回调驱动显隐
   final GlobalKey<TvPlayerControlsState> tvControlsKey =
@@ -339,6 +325,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       );
     }
 
+    if (PlatformUtils.isTv) {
+      _tvFullScreenSub = videoDetailController.plPlayerController.isFullScreen
+          .listen(_restoreTvPlayerFocus);
+    }
     videoSourceInit();
 
     addObserverMobile(this);
@@ -491,7 +481,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   @override
   void dispose() {
-    _playbackStart.dispose();
+    _tvFullScreenSub?.cancel();
     plPlayerController
       ?..removeStatusLister(playerListener)
       ..removePositionListener(positionListener);
@@ -1239,6 +1229,15 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   bool _tvNavigateDown() =>
       !isFullScreen &&
       tvPlayerFocusNode.focusInDirection(TraversalDirection.down);
+
+  void _restoreTvPlayerFocus(bool fullScreen) {
+    // Keep the same player across the layout change. Reclaim its focus only
+    // after the fullscreen or detail subtree has moved into place.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_isCurrentVideoPage() || isFullScreen != fullScreen) return;
+      if (!fullScreen || !tvPlayerFocusNode.hasFocus) tvFocusPlayer();
+    });
+  }
 
   void tvFocusPlayer() {
     if (mounted && tvPlayerFocusNode.context != null) {

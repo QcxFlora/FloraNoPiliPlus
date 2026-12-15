@@ -144,7 +144,11 @@ class PlayerFocus extends StatelessWidget {
   /// canPlay 可以提交启播请求，因此要在检查原生播放器之前调用。
   void _togglePlayPause({bool allowSkip = false}) {
     if (canPlay?.call() == false || !hasPlayer) return;
-    if (allowSkip && (onSkipSegment?.call() ?? false)) return;
+    if (allowSkip &&
+        plPlayerController.playerStatus.isPlaying &&
+        (onSkipSegment?.call() ?? false)) {
+      return;
+    }
     unawaited(plPlayerController.onDoubleTapCenter());
   }
 

@@ -31,11 +31,8 @@ class RcmdPageState extends State<RcmdPage> with AutomaticKeepAliveClientMixin {
 
   bool _refreshing = false;
 
-  /// 电视端：顶栏「推荐」再次确认（已选中时再按 OK / 再点一次）时调用。
-  ///
-  /// 走的是和下拉刷新同一条 controller 路径（[RcmdController.showRefresh]
-  /// → `onRefresh`），不新造刷新逻辑。遥控器连按会连续触发，所以用一个
-  /// 在途标记挡住重复刷新，controller 的 `isLoading` 再兜一层。
+  /// 长按电视顶栏当前分类时，复用原有的下拉刷新流程。
+  /// 在途标记让长按和后台分页共用同一个 controller。
   Future<void> refreshFromTvTab() async {
     if (_refreshing || controller.isLoading) return;
     _refreshing = true;
@@ -53,7 +50,7 @@ class RcmdPageState extends State<RcmdPage> with AutomaticKeepAliveClientMixin {
     super.build(context);
     final colorScheme = ColorScheme.of(context);
     // 电视端多一行轻量标题区（RECOMMEND / 推荐 + 结构细线）；桌面端那个
-    // 悬浮 FAB 在 TV 上不出现——TV 的刷新入口是顶栏当前选项再按一次 OK。
+    // 悬浮 FAB 在 TV 上不出现，长按顶栏当前选项刷新。
     const isTv = PlatformUtils.isTv;
     final child = Container(
       clipBehavior: .hardEdge,
@@ -206,7 +203,7 @@ class RcmdPageState extends State<RcmdPage> with AutomaticKeepAliveClientMixin {
 
     void activate(int index, {bool autoPlay = false}) {
       if (index == marker) {
-        _refreshFromMarker();
+        if (autoPlay) _refreshFromMarker();
       } else {
         VideoCardV.openVideo(videoAt(index), autoPlay: autoPlay);
       }
@@ -219,7 +216,11 @@ class RcmdPageState extends State<RcmdPage> with AutomaticKeepAliveClientMixin {
       itemCount: items.length + (marker == null ? 0 : 1),
       itemBuilder: (context, index) {
         if (index == marker) {
-          return _refreshMarker(colorScheme, _refreshFromMarker);
+          return _refreshMarker(
+            colorScheme,
+            _refreshFromMarker,
+            longPress: true,
+          );
         }
         final actualIndex = itemIndex(index);
         return VideoCardV(
@@ -237,27 +238,31 @@ class RcmdPageState extends State<RcmdPage> with AutomaticKeepAliveClientMixin {
       },
       onActivate: activate,
       onLongActivate: (index) => activate(index, autoPlay: true),
-      onLoadMore: () {
-        if (!_refreshing) controller.onLoadMore();
+      onLoadMore: () async {
+        if (!_refreshing) await controller.onLoadMore();
       },
     );
   }
 
-  Widget _refreshMarker(ColorScheme colorScheme, VoidCallback onTap) =>
-      GestureDetector(
-        onTap: onTap,
-        child: Card(
-          child: Container(
-            alignment: Alignment.center,
-            padding: const .symmetric(horizontal: 10),
-            child: Text(
-              '上次看到这里\n点击刷新',
-              textAlign: .center,
-              style: TextStyle(color: colorScheme.onSurfaceVariant),
-            ),
-          ),
+  Widget _refreshMarker(
+    ColorScheme colorScheme,
+    VoidCallback onRefresh, {
+    bool longPress = false,
+  }) => GestureDetector(
+    onTap: longPress ? null : onRefresh,
+    onLongPress: longPress ? onRefresh : null,
+    child: Card(
+      child: Container(
+        alignment: Alignment.center,
+        padding: const .symmetric(horizontal: 10),
+        child: Text(
+          longPress ? '上次看到这里\n长按刷新' : '上次看到这里\n点击刷新',
+          textAlign: .center,
+          style: TextStyle(color: colorScheme.onSurfaceVariant),
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _buildBody(
     ColorScheme colorScheme,

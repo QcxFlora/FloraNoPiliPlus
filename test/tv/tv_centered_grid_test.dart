@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:PiliPlus/common/widgets/tv/tv_centered_grid.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_focus_indicator.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
@@ -20,7 +22,9 @@ Future<void> _mount(
   required ScrollController controller,
   required ValueChanged<int> onActivate,
   ValueChanged<int>? onLongActivate,
-  VoidCallback? onLoadMore,
+  FutureOr<void> Function()? onLoadMore,
+  ValueGetter<bool>? hasMore,
+  bool active = true,
   IndexedWidgetBuilder? itemBuilder,
   int count = 90,
   double height = 300,
@@ -40,6 +44,7 @@ Future<void> _mount(
         onActivate: onActivate,
         onLongActivate: onLongActivate,
         onLoadMore: onLoadMore,
+        hasMore: hasMore,
         focusLabel: 'test TV grid',
       ),
     ),
@@ -47,7 +52,10 @@ Future<void> _mount(
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: wrapGlobalIndicator ? TvFocusIndicator(child: body) : body,
+        body: TickerMode(
+          enabled: active,
+          child: wrapGlobalIndicator ? TvFocusIndicator(child: body) : body,
+        ),
       ),
     ),
   );
@@ -334,5 +342,128 @@ void main() {
     );
     expect(requests, 2);
     expect(FocusManager.instance.primaryFocus, same(node));
+  });
+
+  testWidgets('held Down prefetches data and continues on appended rows', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final reply = Completer<void>();
+    final activated = <int>[];
+    var requests = 0;
+    var count = 42;
+    Future<void> loadMore() async {
+      requests++;
+      await reply.future;
+    }
+
+    Future<void> mount() => _mount(
+      tester,
+      controller: controller,
+      onActivate: activated.add,
+      onLoadMore: loadMore,
+      count: count,
+    );
+
+    await mount();
+    final node = await _focusGrid(tester);
+    expect(requests, 0);
+    const down = LogicalKeyboardKey.arrowDown;
+    await tester.sendKeyDownEvent(down);
+    await tester.pump(const Duration(milliseconds: 70));
+    for (var row = 2; row <= 8; row++) {
+      await tester.sendKeyRepeatEvent(down);
+      await tester.pump(const Duration(milliseconds: 70));
+    }
+    expect(requests, 1);
+    expect(controller.position.extentAfter, greaterThan(3 * _rowStride));
+    expect(FocusManager.instance.primaryFocus, same(node));
+
+    // Slow reply. The cursor can reach the last real row while the request
+    // stays in flight for longer than the retry cooldown.
+    for (var i = 0; i < 22; i++) {
+      await tester.sendKeyRepeatEvent(down);
+      await tester.pump(const Duration(milliseconds: 70));
+    }
+    expect(requests, 1);
+    expect(FocusManager.instance.primaryFocus, same(node));
+    Actions.invoke(node.context!, const ActivateIntent());
+    expect(activated, [39]);
+    expect(controller.offset, controller.position.maxScrollExtent);
+    final beforeAppend = controller.offset;
+
+    count += 36;
+    reply.complete();
+    await mount();
+    expect(requests, 1);
+    expect(controller.offset, beforeAppend);
+    expect(FocusManager.instance.primaryFocus, same(node));
+    await tester.sendKeyRepeatEvent(down);
+    await tester.sendKeyUpEvent(down);
+    await tester.pumpAndSettle();
+    Actions.invoke(node.context!, const ActivateIntent());
+    expect(activated, [39, 42]);
+    expect(controller.offset, greaterThan(beforeAppend));
+  });
+
+  testWidgets(
+    'failed early request keeps focus, retries once, and stops at end',
+    (
+      tester,
+    ) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      var requests = 0;
+      var hasMore = true;
+      await _mount(
+        tester,
+        controller: controller,
+        onActivate: (_) {},
+        hasMore: () => hasMore,
+        onLoadMore: () async {
+          if (++requests == 1) throw StateError('simulated timeout');
+          hasMore = false; // An empty tail page can leave itemCount unchanged.
+        },
+        count: 6,
+      );
+      final node = await _focusGrid(tester);
+      expect(requests, 1);
+      const down = LogicalKeyboardKey.arrowDown;
+      await tester.sendKeyDownEvent(down);
+      for (var i = 0; i < 9; i++) {
+        await tester.sendKeyRepeatEvent(down);
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+      expect(requests, 1);
+      expect(FocusManager.instance.primaryFocus, same(node));
+      await tester.sendKeyUpEvent(down);
+      await tester.sendKeyEvent(down);
+      await tester.pumpAndSettle();
+      expect(requests, 2);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.sendKeyEvent(down);
+      await tester.pumpAndSettle();
+      expect(requests, 2);
+    },
+  );
+
+  testWidgets('mounted but hidden feeds defer their prefetch until shown', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    var requests = 0;
+    for (final active in [false, true]) {
+      await _mount(
+        tester,
+        controller: controller,
+        onActivate: (_) {},
+        onLoadMore: () => requests++,
+        count: 3,
+        active: active,
+      );
+      expect(requests, active ? 1 : 0);
+    }
   });
 }

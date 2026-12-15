@@ -410,7 +410,7 @@ class _PlayerChromePreview extends StatelessWidget {
               spacing: FloraTokens.sp5,
               children: [
                 Icon(Icons.play_arrow, size: 18, color: muted),
-                for (final label in const ['选集', '1080P', '弹幕', '全屏'])
+                for (final label in const ['选集', '清晰度', '弹幕设置'])
                   Text(label, style: TextStyle(fontSize: 12, color: muted)),
               ],
             ),

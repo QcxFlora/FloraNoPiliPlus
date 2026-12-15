@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_browse_flow.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_remote_test_host.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -281,6 +282,26 @@ Future<void> _key(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _longKey(
+  WidgetTester tester,
+  LogicalKeyboardKey key, {
+  bool withRepeats = false,
+}) async {
+  await tester.sendKeyDownEvent(key);
+  if (withRepeats) {
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.sendKeyRepeatEvent(key);
+    await tester.sendKeyRepeatEvent(key);
+    await tester.pump(
+      TvPressWrapper.longPressDuration - const Duration(milliseconds: 200),
+    );
+  } else {
+    await tester.pump(TvPressWrapper.longPressDuration);
+  }
+  await tester.sendKeyUpEvent(key);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets(
     'restores a section/tab, but arrows move only inside each level',
@@ -452,7 +473,7 @@ void main() {
   );
 
   testWidgets(
-    'confirming the already-selected tab refreshes once; arrows and other tabs do not',
+    'short confirm enters content without refreshing; long press refreshes once',
     (tester) async {
       final state = await _pump(tester, const _Shell());
       expect(find.text('hot/1'), findsOneWidget);
@@ -484,17 +505,17 @@ void main() {
       expect(state.reselects, 0);
       expect(state.tabs['hot'], 'week');
 
-      // Real OK on the preselected tab refreshes that page once, without the
-      // plain select path, and still enters its content with focus.
+      // Short OK on the confirmed tab only confirms/persists and enters its
+      // content; it never refreshes.
       await _key(tester, LogicalKeyboardKey.select);
-      expect(state.reselects, 1);
+      expect(state.reselects, 0);
       expect(state.selects, 0);
       expect(state.tabs['hot'], 'week');
       expect(state.flow.level, TvBrowseLevel.content);
       expect(_focusedIn(tester, find.byKey(_secondTab)), isTrue);
 
-      // Switching to the other tab keeps the old select/persist path and is
-      // not counted as a refresh.
+      // Switching to the other tab keeps the select/persist path and is not a
+      // refresh.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(
@@ -503,28 +524,29 @@ void main() {
       );
       await _key(tester, LogicalKeyboardKey.arrowLeft);
       await _key(tester, LogicalKeyboardKey.select);
-      expect(state.reselects, 1);
+      expect(state.reselects, 0);
       expect(state.selects, 1);
       expect(state.tabs['hot'], 'feed');
       expect(state.flow.level, TvBrowseLevel.content);
       expect(_focusedIn(tester, find.byKey(_firstTab)), isTrue);
 
-      // A mouse click on the current tab refreshes too...
+      // A mouse click on the current tab also only confirms and enters content.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tester.tap(find.text('Trending'));
       await tester.pumpAndSettle();
-      expect(state.reselects, 2);
+      expect(state.reselects, 0);
       expect(state.selects, 1);
       expect(state.tabs['hot'], 'feed');
       expect(state.flow.level, TvBrowseLevel.content);
+      expect(_focusedIn(tester, find.byKey(_firstTab)), isTrue);
 
       // ...while a click on a different tab still just selects it.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tester.tap(find.text('Weekly'));
       await tester.pumpAndSettle();
-      expect(state.reselects, 2);
+      expect(state.reselects, 0);
       expect(state.selects, 2);
       expect(state.tabs['hot'], 'week');
       expect(state.flow.level, TvBrowseLevel.content);
@@ -533,9 +555,9 @@ void main() {
   );
 
   testWidgets(
-    'reselecting the fallback tab persists the real stable ID once',
+    'confirming the fallback tab persists the real stable ID without refreshing',
     (tester) async {
-      // No valid saved ID: initialTabIndex falls back to 0 (feed). Refreshing
+      // No valid saved ID: initialTabIndex falls back to 0 (feed). Confirming
       // that fallback must remember "feed", or every launch falls back again.
       final state = await _pump(tester, const _Shell(initialTabId: null));
       expect(state.tabs['hot'], isNull);
@@ -552,10 +574,10 @@ void main() {
         isTrue,
       );
 
-      // Real OK on the selected fallback refreshes it once and writes the
-      // stable ID through the normal tab-selected path, not via onSelected.
+      // Short OK on the selected fallback persists the stable ID through the
+      // normal tab-selected path but does not refresh or trigger onSelected.
       await _key(tester, LogicalKeyboardKey.select);
-      expect(state.reselects, 1);
+      expect(state.reselects, 0);
       expect(state.selects, 0);
       expect(state.tabs['hot'], 'feed');
       expect(state.flow.level, TvBrowseLevel.content);
@@ -580,7 +602,7 @@ void main() {
       );
       await _key(tester, LogicalKeyboardKey.select);
 
-      expect(state.reselects, 1);
+      expect(state.reselects, 0);
       expect(state.selects, 0);
       expect(state.tabs['hot'], 'feed');
       expect(state.flow.level, TvBrowseLevel.content);
@@ -588,7 +610,7 @@ void main() {
   );
 
   testWidgets(
-    'a loading live tab list keeps the saved real area ID on reselect',
+    'a loading live tab list refreshes on long press without overwriting the saved ID',
     (tester) async {
       final state = await _pump(
         tester,
@@ -598,10 +620,21 @@ void main() {
 
       await _key(tester, LogicalKeyboardKey.select);
       expect(state.flow.level, TvBrowseLevel.header);
-      await _key(tester, LogicalKeyboardKey.select);
+      await _longKey(tester, LogicalKeyboardKey.select);
 
-      // tabIds is null while loading. The refresh is allowed, but it must not
+      // tabIds is null while loading. Long press refreshes once but must not
       // replace the real saved area with a placeholder or empty value.
+      expect(state.reselects, 1);
+      expect(state.selects, 0);
+      expect(state.tabs['hot'], 'week');
+      expect(state.flow.level, TvBrowseLevel.header);
+      expect(
+        _focusedIn(tester, find.byKey(const ValueKey((1, 'Weekly')))),
+        isTrue,
+      );
+
+      // A following short press enters content without another refresh.
+      await _key(tester, LogicalKeyboardKey.select);
       expect(state.reselects, 1);
       expect(state.selects, 0);
       expect(state.tabs['hot'], 'week');
@@ -621,10 +654,17 @@ void main() {
 
       await _key(tester, LogicalKeyboardKey.select);
       expect(state.flow.level, TvBrowseLevel.header);
-      await _key(tester, LogicalKeyboardKey.select);
+      await _longKey(tester, LogicalKeyboardKey.select);
 
       // The visible "推荐" row is a placeholder while tabIds is null; the
-      // refresh may happen but Hive must keep its missing/old real area ID.
+      // long-press refresh may happen but Hive must keep its missing/old real
+      // area ID.
+      expect(state.reselects, 1);
+      expect(state.selects, 0);
+      expect(state.tabs['hot'], isNull);
+      expect(state.flow.level, TvBrowseLevel.header);
+
+      await _key(tester, LogicalKeyboardKey.select);
       expect(state.reselects, 1);
       expect(state.selects, 0);
       expect(state.tabs['hot'], isNull);
@@ -647,12 +687,194 @@ void main() {
         isTrue,
       );
 
+      // No refresh callback is invented for the overview: long press is inert.
+      await _longKey(tester, LogicalKeyboardKey.select);
+      expect(state.flow.level, TvBrowseLevel.header);
+      expect(state.reselects, 0);
+      expect(state.selects, 0);
+      expect(state.tabs['hot'], isNull);
+
       await _key(tester, LogicalKeyboardKey.select);
       expect(state.flow.level, TvBrowseLevel.content);
       expect(state.reselects, 0);
       expect(state.selects, 0);
       expect(state.tabs['hot'], isNull);
       expect(_focusedIn(tester, find.byKey(_firstTab)), isTrue);
+    },
+  );
+
+  testWidgets(
+    'hardware long OK refreshes the confirmed tab once without short or descent',
+    (tester) async {
+      final state = await _pump(tester, const _Shell());
+      await _key(tester, LogicalKeyboardKey.select);
+      expect(state.flow.level, TvBrowseLevel.header);
+      expect(
+        _focusedIn(tester, find.byKey(const ValueKey((1, 'Weekly')))),
+        isTrue,
+      );
+
+      await _longKey(tester, LogicalKeyboardKey.select);
+      expect(state.reselects, 1);
+      expect(state.selects, 0);
+      expect(state.tabs['hot'], 'week');
+      expect(state.flow.level, TvBrowseLevel.header, reason: '长按不下钻');
+      expect(
+        _focusedIn(tester, find.byKey(const ValueKey((1, 'Weekly')))),
+        isTrue,
+        reason: '长按后菜单焦点不丢',
+      );
+
+      // Key repeat while holding must not turn one long press into several
+      // refreshes, nor a short confirm on release.
+      await _longKey(
+        tester,
+        LogicalKeyboardKey.select,
+        withRepeats: true,
+      );
+      expect(state.reselects, 2);
+      expect(state.selects, 0);
+      expect(state.tabs['hot'], 'week');
+      expect(state.flow.level, TvBrowseLevel.header);
+      expect(
+        _focusedIn(tester, find.byKey(const ValueKey((1, 'Weekly')))),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'touch and mouse long press refresh the confirmed tab once and keep focus',
+    (tester) async {
+      final state = await _pump(tester, const _Shell());
+      await _key(tester, LogicalKeyboardKey.select);
+      expect(state.flow.level, TvBrowseLevel.header);
+
+      await tester.longPress(
+        find.text('Weekly'),
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pumpAndSettle();
+      expect(state.reselects, 1);
+      expect(state.selects, 0);
+      expect(state.flow.level, TvBrowseLevel.header);
+      expect(
+        _focusedIn(tester, find.byKey(const ValueKey((1, 'Weekly')))),
+        isTrue,
+      );
+
+      await tester.longPress(
+        find.text('Weekly'),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(state.reselects, 2);
+      expect(state.selects, 0);
+      expect(state.flow.level, TvBrowseLevel.header);
+      expect(
+        _focusedIn(tester, find.byKey(const ValueKey((1, 'Weekly')))),
+        isTrue,
+      );
+
+      // The short click that follows still only enters content, no refresh.
+      await tester.tap(find.text('Weekly'));
+      await tester.pumpAndSettle();
+      expect(state.reselects, 2);
+      expect(state.selects, 0);
+      expect(state.flow.level, TvBrowseLevel.content);
+      expect(_focusedIn(tester, find.byKey(_secondTab)), isTrue);
+    },
+  );
+
+  testWidgets(
+    'long press on an unconfirmed preview refreshes nothing and writes no ID',
+    (tester) async {
+      final state = await _pump(
+        tester,
+        const _Shell(collapseMenus: true, initialTabId: 'week'),
+      );
+      const confirmedTab = ValueKey((1, 'Weekly'));
+      const previewTab = ValueKey((0, 'Trending'));
+      await _key(tester, LogicalKeyboardKey.select);
+      expect(_focusedIn(tester, find.byKey(confirmedTab)), isTrue);
+
+      // Moving focus previews the other tab without confirming it.
+      await _key(tester, LogicalKeyboardKey.arrowLeft);
+      expect(_focusedIn(tester, find.byKey(previewTab)), isTrue);
+      expect(state.selects, 1, reason: '方向键预览会调用 onSelected 但不刷新');
+      expect(state.reselects, 0);
+      expect(state.tabs['hot'], 'week');
+
+      // Hardware long OK on the unconfirmed preview: inert, no descend, focus
+      // stays on the previewed menu item.
+      await _longKey(tester, LogicalKeyboardKey.select);
+      expect(state.reselects, 0);
+      expect(state.selects, 1);
+      expect(state.tabs['hot'], 'week');
+      expect(state.flow.level, TvBrowseLevel.header);
+      expect(_focusedIn(tester, find.byKey(previewTab)), isTrue);
+
+      // Touch long press on the unconfirmed preview is equally inert.
+      await tester.longPress(
+        find.text('Trending'),
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pumpAndSettle();
+      expect(state.reselects, 0);
+      expect(state.selects, 1);
+      expect(state.tabs['hot'], 'week');
+      expect(state.flow.level, TvBrowseLevel.header);
+      expect(_focusedIn(tester, find.byKey(previewTab)), isTrue);
+
+      // Only a short confirm pins the previewed tab and enters content.
+      await _key(tester, LogicalKeyboardKey.select);
+      expect(state.reselects, 0);
+      expect(state.tabs['hot'], 'feed');
+      expect(state.flow.level, TvBrowseLevel.content);
+      expect(_focusedIn(tester, find.byKey(_firstTab)), isTrue);
+    },
+  );
+
+  testWidgets(
+    'virtual remote long OK refreshes the confirmed tab once without descending',
+    (tester) async {
+      final state = await _pump(tester, const _Shell(remote: true));
+      final ok = find.text('OK');
+
+      // Long OK on the confirmed rail item stays in the rail (no callback, no
+      // fabricated refresh, no down-drill).
+      await tester.longPress(ok);
+      await tester.pumpAndSettle();
+      expect(state.flow.level, TvBrowseLevel.rail);
+      expect(state.section, 'hot');
+
+      await tester.tap(ok);
+      await tester.pumpAndSettle();
+      expect(state.flow.level, TvBrowseLevel.header);
+      expect(
+        _focusedIn(tester, find.byKey(const ValueKey((1, 'Weekly')))),
+        isTrue,
+      );
+
+      await tester.longPress(ok);
+      await tester.pumpAndSettle();
+      expect(state.reselects, 1);
+      expect(state.selects, 0);
+      expect(state.tabs['hot'], 'week');
+      expect(state.flow.level, TvBrowseLevel.header);
+      expect(
+        _focusedIn(tester, find.byKey(const ValueKey((1, 'Weekly')))),
+        isTrue,
+      );
+
+      // A normal virtual OK still confirms and enters content without refresh.
+      await tester.tap(ok);
+      await tester.pumpAndSettle();
+      expect(state.reselects, 1);
+      expect(state.selects, 0);
+      expect(state.flow.level, TvBrowseLevel.content);
+      expect(_focusedIn(tester, find.byKey(_secondTab)), isTrue);
     },
   );
 

@@ -8,6 +8,7 @@ import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_sliver_prefetch.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/fav_type.dart';
@@ -40,7 +41,11 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
   static const _cinemaTabs = ['全部', '电影', '电视剧', '纪录片', '综艺'];
   static const _cinemaTypes = [102, 2, 5, 3, 7];
   static const _cinemaTabIds = [
-    'all', 'movie', 'television', 'documentary', 'variety',
+    'all',
+    'movie',
+    'television',
+    'documentary',
+    'variety',
   ];
   static const _bangumiTabIds = ['feed', 'timeline'];
   static int _nextControllerTag = 0;
@@ -52,6 +57,8 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
   final _cinemaControllers = <int, PgcIndexController>{};
   bool _refreshingRcmd = false;
   final _cinemaRefreshing = <int>{};
+  final _tvPrefetch = TvSliverPrefetch();
+  final _cinemaPrefetch = <PgcIndexController, TvSliverPrefetch>{};
 
   bool get _isBangumi => widget.tabType == HomeTabType.bangumi;
 
@@ -264,6 +271,12 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                   onLoadMore: indexController.onLoadMore,
                   onReload: indexController.onReload,
                   showLoading: true,
+                  prefetch: _cinemaPrefetch.putIfAbsent(
+                    indexController,
+                    TvSliverPrefetch.new,
+                  ),
+                  canLoad: () =>
+                      !indexController.isLoading && !indexController.isEnd,
                 ),
               },
             ),
@@ -395,6 +408,8 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
           onLoadMore: controller.onLoadMore,
           onReload: controller.onReload,
           showLoading: inBrowseShell,
+          prefetch: inBrowseShell ? _tvPrefetch : null,
+          canLoad: () => !controller.isLoading && !controller.isEnd,
         ),
       ),
     ),
@@ -476,9 +491,11 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
 
   Widget _buildRcmdBody(
     LoadingState<List<PgcIndexItem>?> loadingState, {
-    required VoidCallback onLoadMore,
+    required Future<void> Function() onLoadMore,
     required VoidCallback onReload,
     required bool showLoading,
+    TvSliverPrefetch? prefetch,
+    required bool Function() canLoad,
   }) {
     return switch (loadingState) {
       Loading() => showLoading ? linearLoading : const SliverToBoxAdapter(),
@@ -487,7 +504,17 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) onLoadMore();
+                  if (prefetch != null) {
+                    prefetch.observe(
+                      context,
+                      response,
+                      index,
+                      canLoad: canLoad,
+                      load: onLoadMore,
+                    );
+                  } else if (index == response.length - 1) {
+                    onLoadMore();
+                  }
                   return PgcCardVPgcIndex(item: response[index]);
                 },
                 itemCount: response.length,

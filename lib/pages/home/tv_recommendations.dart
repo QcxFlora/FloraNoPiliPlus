@@ -26,7 +26,7 @@ class _TvRecommendationsState extends State<TvRecommendations> {
     for (final category in _categories) category.name,
   ];
 
-  /// 每个选项一个 key：再次确认当前选项时直接调对应页面的真实刷新入口，
+  /// 每个选项一个 key：长按当前选项时直接调对应页面的真实刷新入口，
   /// 不去全局 GetX 里找 controller —— 页面销毁后 key 自然变空，不会刷到
   /// 上一个已经卸载的列表。
   final _rcmdKey = GlobalKey<RcmdPageState>();
@@ -43,16 +43,10 @@ class _TvRecommendationsState extends State<TvRecommendations> {
   void _onTabSelected(int index) {
     if (index != _currentIndex(TvBrowseScope.maybeOf(context))) {
       setState(() => _selected = index);
-      return;
     }
-    // 未绑定 [TvBrowseBar.onReselected] 时的老路径：当前项重按会走 onSelected，
-    // 这里兜住，别让它变成"点了同一项却没反应"。
-    _refreshCurrent(index);
   }
 
-  /// 当前选项被再次确认（遥控器 OK / 鼠标点击）：刷新它对应的真实列表。
-  ///
-  /// 方向键只移动焦点、不确认，所以游走不会触发刷新。
+  /// 长按当前已确认的选项：刷新它对应的真实列表。
   void _onTabReselected(int index) => _refreshCurrent(index);
 
   void _refreshCurrent(int index) {

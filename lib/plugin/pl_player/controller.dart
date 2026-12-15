@@ -1219,12 +1219,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 播放视频
   Future<void> play({bool repeat = false, bool hideControls = true}) async {
-    if (_playerCount == 0) return;
+    if (_playerCount == 0 || _isExitingFullScreenOnBack) return;
     // 播放时自动隐藏控制条
     if (hideControls) controls = false;
     // repeat为true，将从头播放
     if (repeat) {
       await seekTo(Duration.zero);
+      if (_isExitingFullScreenOnBack) return;
     }
 
     await _videoPlayerController?.play();
@@ -1373,9 +1374,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   // 双击播放、暂停
   Future<void> onDoubleTapCenter() async {
+    if (_isExitingFullScreenOnBack || videoPlayerController == null) return;
     if (!isLive && isCompleted) {
       await videoPlayerController!.seek(Duration.zero);
-      await videoPlayerController!.play();
+      if (!_isExitingFullScreenOnBack) await videoPlayerController?.play();
     } else if (videoPlayerController!.state.playing) {
       await pause();
     } else {
@@ -1855,18 +1857,40 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _screenshotState = 0;
   }
 
-  /// 返回键退出全屏，并清掉会留在详情页的全屏控件锁。
+  bool _isExitingFullScreenOnBack = false;
+  bool get isExitingFullScreenOnBack => _isExitingFullScreenOnBack;
+
+  /// Back pauses TV video before returning to the detail layout. Resuming
+  /// intentionally from that layout enters fullscreen again.
   bool exitFullScreenOnBack() {
+    if (_isExitingFullScreenOnBack) return true;
     if (!isFullScreen.value || isDesktopPip) return false;
-    unawaited(
-      triggerFullScreen(status: false).whenComplete(() {
+    _isExitingFullScreenOnBack = true;
+    unawaited(_exitFullScreenOnBack());
+    return true;
+  }
+
+  Future<void> _exitFullScreenOnBack() async {
+    try {
+      if (PlatformUtils.isTv &&
+          !isLive &&
+          (playerStatus.isPlaying ||
+              _videoPlayerController?.state.playing == true)) {
+        await pause();
+      }
+    } catch (error) {
+      if (kDebugMode) debugPrint('Pause on fullscreen back: $error');
+    } finally {
+      try {
+        await triggerFullScreen(status: false);
+      } finally {
         if (controlsLock.value) {
           controlsLock.value = false;
           controls = false;
         }
-      }),
-    );
-    return true;
+        _isExitingFullScreenOnBack = false;
+      }
+    }
   }
 
   void onPopInvokedWithResult(bool didPop, Object? result) {

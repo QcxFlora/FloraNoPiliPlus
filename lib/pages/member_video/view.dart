@@ -296,6 +296,7 @@ class _MemberVideoState extends State<MemberVideo>
                     onLoadMore: widget.type == .season
                         ? null
                         : _controller.onLoadMore,
+                    hasMore: () => !_controller.isEnd,
                   );
                 },
               ),

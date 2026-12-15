@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_browse_flow.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Shares the real search route with tabs inside the TV browse shell only.
@@ -100,9 +101,10 @@ class TvBrowseBar extends StatefulWidget {
   final int selectedIndex;
   final ValueChanged<int>? onSelected;
 
-  /// Confirming (OK / click) the tab that is already selected. Supplies a
-  /// refresh for the current page instead of selecting it again; the flow
-  /// still enters the content and keeps the usual focus restoration.
+  /// Long-pressing (OK held / touch / mouse / virtual long OK) the tab that is
+  /// already confirmed. Supplies a refresh for the current page; a long press
+  /// never descends into content or confirms another tab. Short presses only
+  /// confirm and persist the stable ID and enter the content.
   final ValueChanged<int>? onReselected;
 
   final bool Function(int)? canSelect;
@@ -211,6 +213,14 @@ class _TvBrowseBarState extends State<TvBrowseBar> {
                                       onSelected?.call(index);
                                     }
                                   : null,
+                              onLongPress: (index) {
+                                if (flow != null &&
+                                    (scope?.active != true ||
+                                        canSelect?.call(index) == false)) {
+                                  return;
+                                }
+                                _longPress(index);
+                              },
                             ),
                     ),
                     if (actions != null) ...[
@@ -302,9 +312,11 @@ class _TvBrowseBarState extends State<TvBrowseBar> {
           );
   }
 
-  /// Confirming a tab with OK or the mouse. Focus movement previews through
-  /// [onSelected] without coming through here, so previews never persist a
-  /// stable ID or trigger the reselect refresh.
+  /// Confirm a tab with a short OK or the mouse. Focus movement previews
+  /// through [onSelected] without coming through here, so previews never
+  /// persist a stable ID or trigger a refresh. Confirming the already-selected
+  /// tab still descends and keeps the content's scroll state, but never
+  /// refreshes: refreshing is reserved for long press.
   void _activate(TvBrowseScope? scope, int index) {
     final flow = scope?.flow;
     final tabs = widget.tabs;
@@ -316,26 +328,20 @@ class _TvBrowseBarState extends State<TvBrowseBar> {
     }
     final wasPreviewed =
         _previewIndex == index && widget.selectedIndex == index;
-    if (index == _confirmedIndex) {
-      final onReselected = widget.onReselected;
-      if (onReselected != null) {
-        onReselected(index);
-        // Refreshing a tab that came from the default/fallback because its
-        // saved ID was missing or deleted must pin the tab that actually
-        // refreshed. Without this the next launch falls back again.
-        _rememberStableId(scope, index);
-        _confirmedIndex = index;
-        _previewIndex = null;
-        flow?.moveTo(.content);
-        return;
-      }
-      // Without the new callback, reselecting keeps the old select path.
-    }
-    if (!wasPreviewed) widget.onSelected?.call(index);
+    final isConfirmed = index == _confirmedIndex;
+    if (!isConfirmed && !wasPreviewed) widget.onSelected?.call(index);
     _rememberStableId(scope, index);
     _confirmedIndex = index;
     _previewIndex = null;
     flow?.moveTo(.content);
+  }
+
+  /// Long-pressing the already-confirmed tab refreshes that page once. It
+  /// never confirms a previewed tab, writes its stable ID, descends into
+  /// content or moves menu focus; items without a refresh callback do nothing.
+  void _longPress(int index) {
+    if (widget.tabs.isEmpty || index != _confirmedIndex) return;
+    widget.onReselected?.call(index);
   }
 
   /// Persist the selected real tab by stable ID, never by list index.
@@ -359,18 +365,21 @@ class _TabStrip extends StatelessWidget {
     required this.selectedIndex,
     this.onSelected,
     this.onFocused,
+    this.onLongPress,
   });
 
   final List<String> tabs;
   final int selectedIndex;
   final ValueChanged<int>? onSelected;
   final ValueChanged<int>? onFocused;
+  final ValueChanged<int>? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final scheme = ColorScheme.of(context);
     final onSelected = this.onSelected;
     final onFocused = this.onFocused;
+    final onLongPress = this.onLongPress;
     // Mount every tab so DPAD can reach tabs just outside the viewport.
     return SingleChildScrollView(
       primary: false,
@@ -385,6 +394,9 @@ class _TabStrip extends StatelessWidget {
               child: _Choice(
                 selected: index == selectedIndex,
                 onTap: onSelected == null ? null : () => onSelected(index),
+                onLongPress: onLongPress == null
+                    ? null
+                    : () => onLongPress(index),
                 onFocused: onFocused == null ? null : () => onFocused(index),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -436,6 +448,7 @@ class _Choice extends StatefulWidget {
     required this.child,
     this.autofocus = false,
     this.onFocused,
+    this.onLongPress,
   });
 
   final bool selected;
@@ -445,6 +458,10 @@ class _Choice extends StatefulWidget {
 
   /// Focus movement previews the item; it never confirms or persists it.
   final VoidCallback? onFocused;
+
+  /// Long press confirmation (hardware OK via [TvPressWrapper], touch/mouse
+  /// via the InkWell gesture, and virtual long OK via [TvLongActivateIntent]).
+  final VoidCallback? onLongPress;
 
   @override
   State<_Choice> createState() => _ChoiceState();
@@ -466,11 +483,20 @@ class _ChoiceState extends State<_Choice> {
   @override
   Widget build(BuildContext context) {
     _node.selected = widget.selected;
-    return InkWell(
-      focusNode: _node,
-      autofocus: widget.autofocus,
-      onTap: widget.onTap,
-      child: widget.child,
+    final onTap = widget.onTap;
+    // Always intercept a long press (even when there is no long-press action)
+    // so holding OK never degrades into the short-press confirm/descend path.
+    final onLongPress = widget.onLongPress ?? _noop;
+    return TvPressWrapper(
+      onShortPress: onTap ?? _noop,
+      onLongPress: onLongPress,
+      child: InkWell(
+        focusNode: _node,
+        autofocus: widget.autofocus,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: widget.child,
+      ),
     );
   }
 
@@ -481,6 +507,8 @@ class _ChoiceState extends State<_Choice> {
     super.dispose();
   }
 }
+
+void _noop() {}
 
 /// Mounts a feed only after first use, then keeps its scroll and controller.
 /// Unlike a PageView, it switches immediately: the next OK always targets the

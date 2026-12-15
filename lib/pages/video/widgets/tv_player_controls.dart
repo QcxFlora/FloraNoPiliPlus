@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_focus_indicator.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
 import 'package:PiliPlus/pages/video/widgets/player_focus.dart'
     show isPlayerBackKey;
@@ -15,7 +16,7 @@ import 'package:material_ui/material_ui.dart';
 /// 交互设计：
 /// - 遥控器任意有效按键 -> [show]：只呼出、不抢焦点，4 秒无操作自动隐藏；
 /// - 菜单键 -> [toggleAndFocus]：呼出并把焦点移入本层（默认中心播放/暂停），
-///   中心是纯图标的播放/暂停，底栏是选集、清晰度、弹幕设置，窗口态还有全屏；
+///   中心是纯图标的播放/暂停，底栏固定为选集、清晰度、弹幕设置；
 /// - 全屏已加载播放中收到真实 `.paused` 事件（OK/媒体键/鼠标暂停），或挂载时
 ///   已处于全屏已加载的暂停态 -> 自动呼出并把中心播放/暂停设为焦点；暂停期间
 ///   常驻，状态回到 playing 后再按 4 秒自动隐藏并把焦点还给播放器；
@@ -65,17 +66,15 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     debugLabel: 'tvPlayerControlsScope',
     canRequestFocus: false,
   );
-  final FocusNode _centerFocus = FocusNode(
+  final FocusNode _centerFocus = TvSelfManagedFocusNode(
     debugLabel: 'tvPlayerControlsCenter',
-    canRequestFocus: false,
-  );
-  // Bottom order: episodes, quality, danmaku, enter fullscreen (when windowed).
+  )..canRequestFocus = false;
+  // Bottom order: episodes, quality, danmaku.
   final List<FocusNode> _bottomFocus = List<FocusNode>.generate(
-    4,
-    (i) => FocusNode(
-      debugLabel: 'tvPlayerControlsBottom$i',
-      canRequestFocus: false,
-    ),
+    3,
+    (i) =>
+        TvSelfManagedFocusNode(debugLabel: 'tvPlayerControlsBottom$i')
+          ..canRequestFocus = false,
   );
 
   late final List<VoidCallback> _bottomFocusListeners;
@@ -99,8 +98,6 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   StreamSubscription<DataStatus>? _dataStatusSub;
 
   bool get _isFullScreen => widget.controller.isFullScreen.value;
-
-  int get _bottomCount => _bottomFocus.length - (_isFullScreen ? 1 : 0);
 
   PlayerStatus get _status => widget.controller.playerStatus;
 
@@ -233,8 +230,6 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
       return;
     }
     if (_isFullScreen && _visible) {
-      if (_bottomFocus.last.hasFocus) _requestFocus(_centerFocus);
-      _lastBottomIndex = _lastBottomIndex.clamp(0, _bottomCount - 1);
       _setFocusable(true);
       _restartTimers();
     }
@@ -277,6 +272,7 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   bool _shouldAutoPresentPause(PlayerStatus status) {
     final controller = widget.controller;
     return controller.isFullScreen.value &&
+        !controller.isExitingFullScreenOnBack &&
         !controller.controlsLock.value &&
         status.isPaused &&
         _isVideoLoaded;
@@ -364,7 +360,7 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   void _setFocusable(bool value) {
     _centerFocus.canRequestFocus = value;
     for (var i = 0; i < _bottomFocus.length; i++) {
-      _bottomFocus[i].canRequestFocus = value && i < _bottomCount;
+      _bottomFocus[i].canRequestFocus = value;
     }
   }
 
@@ -521,7 +517,7 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
         // 中心左右真正调进度；节流避免连发/抖动造成多次 seek。
         _seekBy(forward: delta > 0);
       case _TvZone.bottom:
-        final length = _bottomCount;
+        final length = _bottomFocus.length;
         var index = _bottomFocus.indexWhere((node) => node.hasFocus);
         if (index < 0 || index >= length) {
           index = _lastBottomIndex.clamp(0, length - 1);
@@ -545,7 +541,7 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   void _handleDown(_TvZone zone) {
     switch (zone) {
       case _TvZone.center:
-        final index = _lastBottomIndex.clamp(0, _bottomCount - 1);
+        final index = _lastBottomIndex.clamp(0, _bottomFocus.length - 1);
         _requestFocus(_bottomFocus[index]);
       case _TvZone.bottom:
         // 已在底栏，消费按键保持焦点不动。
@@ -620,7 +616,6 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   }
 
   List<_TvAction> _buildBottomActions() {
-    final ctr = widget.controller;
     return <_TvAction>[
       _TvAction(
         id: 'episodes',
@@ -655,13 +650,6 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
           widget.onDanmakuSettings?.call();
         },
       ),
-      if (!_isFullScreen)
-        _TvAction(
-          id: 'fullscreen',
-          icon: Icons.fullscreen_rounded,
-          label: '全屏',
-          onTap: () => unawaited(ctr.triggerFullScreen()),
-        ),
     ];
   }
 
@@ -873,17 +861,25 @@ class _TvActionButton extends StatelessWidget {
                       width: compact ? 64.0 : 112.0,
                       height: compact ? 64.0 : 112.0,
                       child: Center(
-                        child: Icon(
-                          action.icon,
-                          size: compact ? 40.0 : 64.0,
-                          color: focused ? accent : Colors.white,
-                          shadows: const [
-                            Shadow(
-                              color: Color(0x99000000),
-                              blurRadius: 12,
-                              offset: Offset(0, 2),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: focused ? accent : Colors.transparent,
+                              width: FloraTokens.focusWidth,
                             ),
-                          ],
+                          ),
+                          child: Icon(
+                            action.icon,
+                            size: compact ? 40.0 : 64.0,
+                            color: focused ? accent : Colors.white,
+                            shadows: const [
+                              Shadow(
+                                color: Color(0x99000000),
+                                blurRadius: 12,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

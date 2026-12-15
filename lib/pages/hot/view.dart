@@ -3,6 +3,7 @@ import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_sliver_prefetch.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_h.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -37,8 +38,9 @@ class _HotPageState extends State<HotPage>
   final _seriesKey = GlobalKey<PopularSeriesPageState>();
   final _preciousKey = GlobalKey<PopularPreciousPageState>();
   bool _refreshingHot = false;
+  final _tvPrefetch = TvSliverPrefetch();
 
-  /// 顶栏选项再次确认时调用：把当前列表滚回页首，再走它自己的刷新链路。
+  /// 长按顶栏当前项：把列表滚回页首，再走它自己的刷新链路。
   ///
   /// 三个页签的刷新各由自己的 controller 负责，这里只做转发；切换页签
   /// 仍走 [TvBrowseBar.onSelected]，不会触发刷新。
@@ -145,7 +147,7 @@ class _HotPageState extends State<HotPage>
       child: TvBrowseStack(
         index: selected,
         children: [
-          _buildFeed(showEntrances: false),
+          _buildFeed(showEntrances: false, tv: true),
           PopularSeriesPage.embedded(key: _seriesKey),
           PopularPreciousPage.embedded(key: _preciousKey),
         ],
@@ -153,48 +155,54 @@ class _HotPageState extends State<HotPage>
     );
   }
 
-  Widget _buildFeed({required bool showEntrances}) => refreshIndicator(
-    key: controller.refreshKey,
-    onRefresh: controller.onRefresh,
-    child: CustomScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      controller: controller.scrollController,
-      slivers: [
-        if (showEntrances)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const .only(left: 12, top: 12, right: 12),
-              child: Row(
-                mainAxisAlignment: .spaceEvenly,
-                children: [
-                  _buildEntranceItem(
-                    iconUrl: 'https://i0.hdslb.com/bfs/archive/a3f11218aaf4521b4967db2ae164ecd3052586b9.png',
-                    title: '排行榜',
-                    onTap: _openRank,
+  Widget _buildFeed({required bool showEntrances, bool tv = false}) =>
+      refreshIndicator(
+        key: controller.refreshKey,
+        onRefresh: controller.onRefresh,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          controller: controller.scrollController,
+          slivers: [
+            if (showEntrances)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const .only(left: 12, top: 12, right: 12),
+                  child: Row(
+                    mainAxisAlignment: .spaceEvenly,
+                    children: [
+                      _buildEntranceItem(
+                        iconUrl: 'https://i0.hdslb.com/bfs/archive/a3f11218aaf4521b4967db2ae164ecd3052586b9.png',
+                        title: '排行榜',
+                        onTap: _openRank,
+                      ),
+                      _buildEntranceItem(
+                        iconUrl: 'https://i0.hdslb.com/bfs/archive/552ebe8c4794aeef30ebd1568b59ad35f15e21ad.png',
+                        title: '每周必看',
+                        onTap: () => Get.toNamed('/popularSeries'),
+                      ),
+                      _buildEntranceItem(
+                        iconUrl: 'https://i0.hdslb.com/bfs/archive/3693ec9335b78ca57353ac0734f36a46f3d179a9.png',
+                        title: '入站必刷',
+                        onTap: () => Get.toNamed('/popularPrecious'),
+                      ),
+                    ],
                   ),
-                  _buildEntranceItem(
-                    iconUrl: 'https://i0.hdslb.com/bfs/archive/552ebe8c4794aeef30ebd1568b59ad35f15e21ad.png',
-                    title: '每周必看',
-                    onTap: () => Get.toNamed('/popularSeries'),
-                  ),
-                  _buildEntranceItem(
-                    iconUrl: 'https://i0.hdslb.com/bfs/archive/3693ec9335b78ca57353ac0734f36a46f3d179a9.png',
-                    title: '入站必刷',
-                    onTap: () => Get.toNamed('/popularPrecious'),
-                  ),
-                ],
+                ),
+              ),
+            SliverPadding(
+              padding: const EdgeInsets.only(top: 7, bottom: 100),
+              sliver: Obx(
+                () => _buildBody(controller.loadingState.value, tv: tv),
               ),
             ),
-          ),
-        SliverPadding(
-          padding: const EdgeInsets.only(top: 7, bottom: 100),
-          sliver: Obx(() => _buildBody(controller.loadingState.value)),
+          ],
         ),
-      ],
-    ),
-  );
+      );
 
-  Widget _buildBody(LoadingState<List<HotVideoItemModel>?> loadingState) {
+  Widget _buildBody(
+    LoadingState<List<HotVideoItemModel>?> loadingState, {
+    required bool tv,
+  }) {
     return switch (loadingState) {
       Loading() => gridSkeleton,
       Success(:final response) =>
@@ -202,7 +210,15 @@ class _HotPageState extends State<HotPage>
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (tv) {
+                    _tvPrefetch.observe(
+                      context,
+                      response,
+                      index,
+                      canLoad: () => !controller.isLoading && !controller.isEnd,
+                      load: controller.onLoadMore,
+                    );
+                  } else if (index == response.length - 1) {
                     controller.onLoadMore();
                   }
                   return VideoCardH(

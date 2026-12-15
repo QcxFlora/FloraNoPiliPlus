@@ -424,6 +424,7 @@ class _TvHistoryTabView extends StatelessWidget {
                     onPushHistory(response[index]);
                   },
                   onLoadMore: controller.onLoadMore,
+                  hasMore: () => !controller.isEnd,
                 ),
         Error(:final errMsg) => _TvNotice(
           message: errMsg ?? '观看记录加载失败',
@@ -530,6 +531,7 @@ class _TvSubLibraryState extends State<_TvSubLibrary> {
                         _TvSubCard(item: response[index]),
                     onActivate: (index) => _open(response[index]),
                     onLoadMore: _controller.onLoadMore,
+                    hasMore: () => !_controller.isEnd,
                   ),
           Error(:final errMsg) => _TvNotice(
             message: errMsg ?? '订阅加载失败',
@@ -712,6 +714,7 @@ class _TvLaterTabView extends StatelessWidget {
                     onPushLater(response[index]);
                   },
                   onLoadMore: controller.onLoadMore,
+                  hasMore: () => !controller.isEnd,
                 ),
         Error(:final errMsg) => _TvNotice(
           message: errMsg ?? '稍后再看加载失败',

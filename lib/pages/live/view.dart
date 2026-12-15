@@ -9,6 +9,7 @@ import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_pinned_header.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_sliver_prefetch.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/card_data_list_item.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/card_list.dart';
@@ -41,6 +42,7 @@ class _LivePageState extends State<LivePage>
   String? _tvTag;
   bool _initialized = false;
   late final LiveController controller;
+  final _tvPrefetch = TvSliverPrefetch();
   late TextScaler textScaler;
   late ColorScheme colorScheme;
 
@@ -118,24 +120,36 @@ class _LivePageState extends State<LivePage>
         controller.topState.value.second?.cardData?.areaEntranceV3?.list;
     final areaIndex = controller.areaIndex.value;
     // Index 0 is 推荐; all other indices refer to the unfiltered API list + 1.
-    final areas = <({int sourceIndex, String label, String id, CardLiveItem? item})>[
-      (sourceIndex: 0, label: '推荐', id: LiveController.tvRecommended, item: null),
-      for (final (index, item) in (list ?? const <CardLiveItem>[]).indexed)
-        if (item.title?.trim() case final String label when label.isNotEmpty)
-          if (LiveController.tvAreaId(item) case final id?)
-            (sourceIndex: index + 1, label: label, id: id, item: item),
-    ];
+    final areas =
+        <({int sourceIndex, String label, String id, CardLiveItem? item})>[
+          (
+            sourceIndex: 0,
+            label: '推荐',
+            id: LiveController.tvRecommended,
+            item: null,
+          ),
+          for (final (index, item) in (list ?? const <CardLiveItem>[]).indexed)
+            if (item.title?.trim() case final String label
+                when label.isNotEmpty)
+              if (LiveController.tvAreaId(item) case final id?)
+                (sourceIndex: index + 1, label: label, id: id, item: item),
+        ];
     return TvBrowseBar(
       title: '直播',
       tabs: areas.map((area) => area.label).toList(),
       // Do not replace a saved real area with the placeholder while loading.
       tabIds: list == null ? null : areas.map((area) => area.id).toList(),
       selectedIndex: areas.indexWhere((area) => area.sourceIndex == areaIndex),
-      canSelect: (index) => !controller.isLoading ||
+      canSelect: (index) =>
+          !controller.isLoading ||
           areas[index].sourceIndex == controller.areaIndex.value,
       onSelected: (index) {
         final area = areas[index];
-        controller.onSelectArea(area.sourceIndex, area.item, fromTv: list != null);
+        controller.onSelectArea(
+          area.sourceIndex,
+          area.item,
+          fromTv: list != null,
+        );
       },
       onReselected: (_) {
         if (!controller.isLoading) controller.showRefresh();
@@ -296,7 +310,16 @@ class _LivePageState extends State<LivePage>
               ? SliverGrid.builder(
                   gridDelegate: gridDelegate,
                   itemBuilder: (context, index) {
-                    if (index == response.length - 1) {
+                    if (inTvBrowse) {
+                      _tvPrefetch.observe(
+                        context,
+                        response,
+                        index,
+                        canLoad: () =>
+                            !controller.isLoading && !controller.isEnd,
+                        load: controller.onLoadMore,
+                      );
+                    } else if (index == response.length - 1) {
                       controller.onLoadMore();
                     }
                     final item = response[index];

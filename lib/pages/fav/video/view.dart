@@ -93,6 +93,7 @@ class _FavVideoPageState extends State<FavVideoPage>
                     _openFolder(response[index]);
                   },
                   onLoadMore: _favController.onLoadMore,
+                  hasMore: () => !_favController.isEnd,
                 ),
         Error(:final errMsg) => _FavTvNotice(
           message: errMsg ?? '收藏夹加载失败',

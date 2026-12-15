@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:PiliPlus/common/widgets/tv/tv_browse_chrome.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_browse_flow.dart';
+import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_v.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/model_rec_video_item.dart';
@@ -21,17 +22,18 @@ import 'package:material_ui/material_ui.dart';
 
 /// 电视「推荐」页的真实接线测试（不算组件快照，也不联网）。
 ///
-/// 覆盖 `TvRecommendations` 顶栏「当前项再次确认」这条真实链路：
+/// 覆盖 `TvRecommendations` 顶栏「当前项长按刷新」这条真实链路：
 ///
 /// 1. `TvBrowseBar` 的方向键只移动焦点，不确认、不刷新；
-/// 2. 当前项（默认「推荐」）上按遥控器 OK（`LogicalKeyboardKey.select`）
-///    走 `TvBrowseBar.onReselected` → `TvRecommendations._onTabReselected`
+/// 2. 短按遥控器 OK / 鼠标点击当前项只确认稳定 ID、下钻内容，不触发刷新，
+///    再次短按重进当前分类也不会刷新；
+/// 3. 长按当前已确认项（硬件长 OK / 触屏长按 / 鼠标长按）走
+///    `TvBrowseBar.onReselected` → `TvRecommendations._onTabReselected`
 ///    → `RcmdPageState.refreshFromTvTab` → 真实 `RefreshIndicator.show()`
-///    → 真实 `RcmdController.onRefresh` → `customGetData`；
-/// 3. 鼠标点击当前项同样刷新，点击别的项只是切换（本用例不点别的项，
-///    避免顺带挂载排行榜页而引入第二套控制器/网络）；
-/// 4. 刷新在途时再次确认（含触屏长按 / 鼠标长按）被 `_refreshing`/`isLoading`
-///    挡住，长按不会叠加出第二次刷新。
+///    → 真实 `RcmdController.onRefresh` → `customGetData`，且同一按只刷新
+///    一次、不下钻、不丢菜单焦点；
+/// 4. 刷新在途时再次长按被 `_refreshing`/`isLoading` 挡住，长按不会叠加出
+///    第二次刷新。
 ///
 /// 替身范围刻意压到最小：只覆写 `RcmdController.customGetData()` 来记录
 /// 真实触发次数并返回固定数据；`onRefresh` / `showRefresh` / `refreshKey` /
@@ -66,7 +68,7 @@ void main() {
 
   setUp(Get.reset);
 
-  testWidgets('开机初次加载后：鼠标重按/OK 在当前项刷新', (tester) async {
+  testWidgets('短按只确认下钻不刷新，长按当前项才刷新一次', (tester) async {
     final flow = TvBrowseFlow();
     final controller = _RecordingRcmdController();
     Get.lazyPut<RcmdController>(() => controller, fenix: false);
@@ -108,27 +110,63 @@ void main() {
       expect(_selectedIndex(tester), _currentTab.$1);
       expect(controller.fetches, 1);
 
-      // 遥控器 OK：当前项再次确认，走真实刷新入口。
+      // 遥控器短按 OK：当前项只确认并下钻，不刷新。
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
-      expect(controller.fetches, 2, reason: 'OK 确认当前项触发一次真实刷新');
-      expect(
-        controller.fetchPages,
-        const [0, 0],
-        reason: '真实 onRefresh 把 page 归零后再取数',
-      );
+      expect(controller.fetches, 1, reason: '短按当前项不能触发刷新');
       expect(_selectedIndex(tester), _currentTab.$1);
-      expect(flow.level, TvBrowseLevel.content, reason: '确认后仍按原流程进入内容区');
+      expect(flow.level, TvBrowseLevel.content, reason: '短按仍按原流程进入内容区');
 
-      // 鼠标点击当前项：与 OK 同一条 onReselected 路径。
+      // 回到顶栏后再次短按重进当前分类，同样不刷新。
+      await _enterHeader(tester, flow);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(controller.fetches, 1, reason: '短按重进当前分类不刷新');
+      expect(flow.level, TvBrowseLevel.content);
+
+      // 鼠标点击当前项：与短按相同，只确认下钻，不刷新。
+      await _enterHeader(tester, flow);
       await tester.tap(
         _tabText(_currentTab.$2),
         kind: PointerDeviceKind.mouse,
       );
       await tester.pumpAndSettle();
-      expect(controller.fetches, 3, reason: '鼠标重按当前项也刷新一次');
+      expect(controller.fetches, 1, reason: '鼠标点击当前项不刷新');
+      expect(_selectedIndex(tester), _currentTab.$1, reason: '点击当前项不改变选择');
+      expect(flow.level, TvBrowseLevel.content);
+
+      // 触屏长按当前项：刷新一次，不下钻，菜单焦点保留。
+      await _enterHeader(tester, flow);
+      await tester.longPress(
+        _tabText(_currentTab.$2),
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pumpAndSettle();
+      expect(controller.fetches, 2, reason: '触屏长按当前项刷新一次');
+      expect(controller.fetchPages, const [0, 0]);
+      expect(flow.level, TvBrowseLevel.header, reason: '长按刷新不下钻');
+      expect(_focusedIn(tester, _tabKey(_currentTab)), isTrue);
+
+      // 鼠标长按当前项：同样刷新一次且不改变层级/焦点。
+      await tester.longPress(
+        _tabText(_currentTab.$2),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(controller.fetches, 3, reason: '鼠标长按当前项刷新一次');
       expect(controller.fetchPages, const [0, 0, 0]);
-      expect(_selectedIndex(tester), _currentTab.$1, reason: '重按当前项不改变选择');
+      expect(flow.level, TvBrowseLevel.header);
+      expect(_focusedIn(tester, _tabKey(_currentTab)), isTrue);
+
+      // 实体遥控器长按 OK：只刷新一次，松开不会补发短按（否则会下钻）。
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pump(TvPressWrapper.longPressDuration);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(controller.fetches, 4, reason: '硬件长 OK 刷新一次且不触发短按');
+      expect(controller.fetchPages, const [0, 0, 0, 0]);
+      expect(flow.level, TvBrowseLevel.header, reason: '实体长按不得下钻');
+      expect(_focusedIn(tester, _tabKey(_currentTab)), isTrue);
       expect(tester.takeException(), isNull);
     } finally {
       await _unmount(tester);
@@ -137,7 +175,7 @@ void main() {
     }
   });
 
-  testWidgets('长按只算一次确认；刷新在途时再次确认/长按不叠加副作用', (tester) async {
+  testWidgets('长按刷新在途时再次长按不叠加副作用', (tester) async {
     final flow = TvBrowseFlow();
     final controller = _RecordingRcmdController();
     Get.lazyPut<RcmdController>(() => controller, fenix: false);
@@ -148,27 +186,16 @@ void main() {
 
       await _enterHeader(tester, flow);
 
-      // 没有在途刷新时，触屏长按只应产生一次确认对应的刷新。
-      // `WidgetTester.longPress` 默认是 touch 指针，这里显式写出来，避免
-      // 和电视遥控器的「长按 OK」混为一谈。
-      await tester.longPress(
-        _tabText(_currentTab.$2),
-        kind: PointerDeviceKind.touch,
-      );
-      await tester.pumpAndSettle();
-      expect(controller.fetches, 2, reason: '触屏长按不能一按算两次');
-      expect(controller.fetchPages, const [0, 0]);
-
-      // 让下一次刷新停在 in-flight 状态。
+      // 让下一次刷新停在 in-flight 状态，由实体长 OK 启动。
       final gate = Completer<void>();
       controller.hold = gate;
-      await _enterHeader(tester, flow);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pump(TvPressWrapper.longPressDuration);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pump();
-      expect(controller.fetches, 3, reason: 'OK 启动了这次在途刷新');
+      expect(controller.fetches, 2, reason: '长 OK 启动了这次在途刷新');
       expect(controller.isLoading, isTrue);
 
       // 在途：鼠标长按当前项，不能排队第二次请求。
@@ -177,33 +204,30 @@ void main() {
         kind: PointerDeviceKind.mouse,
       );
       await tester.pump();
-      expect(controller.fetches, 3, reason: '在途鼠标长按被 _refreshing/isLoading 挡住');
+      expect(controller.fetches, 2, reason: '在途鼠标长按被 _refreshing/isLoading 挡住');
 
-      // 在途：把焦点送回顶栏再按一次 OK，同样不能排队。
-      flow.moveTo(TvBrowseLevel.header);
+      // 在途：再次实体长 OK，同样不能排队。
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pump(TvPressWrapper.longPressDuration);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
       await tester.pump();
-      await tester.pump();
-      expect(
-        _focusedIn(tester, _tabKey(_currentTab)),
-        isTrue,
-        reason: '方向/层级焦点恢复后，OK 才会落在顶栏当前项上',
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pump();
-      expect(controller.fetches, 3, reason: '在途 OK 不能叠加刷新');
+      expect(controller.fetches, 2, reason: '在途硬件长按不能叠加刷新');
 
       gate.complete();
       controller.hold = null;
       await tester.pumpAndSettle();
-      expect(controller.fetches, 3, reason: '在途刷新只完成那一次');
+      expect(controller.fetches, 2, reason: '在途刷新只完成那一次');
       expect(controller.isLoading, isFalse);
 
-      // 在途结束后恢复：再次确认仍能正常刷新一次。
+      // 在途结束后恢复：长按仍能正常刷新一次。
       await _enterHeader(tester, flow);
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.longPress(
+        _tabText(_currentTab.$2),
+        kind: PointerDeviceKind.mouse,
+      );
       await tester.pumpAndSettle();
-      expect(controller.fetches, 4, reason: '清空后恢复真实刷新能力');
-      expect(controller.fetchPages, const [0, 0, 0, 0]);
+      expect(controller.fetches, 3, reason: '清空后恢复真实刷新能力');
+      expect(controller.fetchPages, const [0, 0, 0]);
       expect(tester.takeException(), isNull);
     } finally {
       controller.hold = null;
@@ -272,7 +296,11 @@ Future<void> _pumpRecommendations(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(_fixture(flow));
-  await tester.pumpAndSettle();
+  await tester.pumpAndSettle(
+    const Duration(milliseconds: 50),
+    EnginePhase.sendSemanticsUpdate,
+    const Duration(seconds: 3),
+  );
 }
 
 /// 真实壳层里从「左栏」进入「顶栏」：焦点落到当前选中项。
@@ -345,8 +373,10 @@ class _RecordingRcmdController extends RcmdController {
 }
 
 List<dynamic> _videoItems() {
+  // Keep the test's viewport away from the production prefetch zone. Request
+  // counts below are for explicit menu refresh, not for fetching more rows.
   return List<dynamic>.generate(
-    60,
+    144,
     (index) => RcmdVideoItemModel.fromJson({
       'id': 1000 + index,
       'bvid': 'BV1xx411c7m${index.toString().padLeft(2, '0')}',

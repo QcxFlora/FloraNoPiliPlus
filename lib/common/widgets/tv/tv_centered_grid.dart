@@ -6,7 +6,9 @@ import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_focus_indicator.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,6 +27,7 @@ class TvCenteredGrid extends StatefulWidget {
     this.itemExtent,
     this.controller,
     this.onLoadMore,
+    this.hasMore,
     this.padding = const EdgeInsets.all(16),
     this.onLongActivate,
     this.focusLabel,
@@ -44,7 +47,14 @@ class TvCenteredGrid extends StatefulWidget {
   final int? columns;
   final double? itemExtent;
   final ScrollController? controller;
-  final VoidCallback? onLoadMore;
+
+  /// Loads data only. A returned Future keeps this grid from requesting a
+  /// second page while the first is still in flight.
+  final FutureOr<void> Function()? onLoadMore;
+
+  /// Read on demand because some controllers learn they reached the end from
+  /// an empty response that does not rebuild the list.
+  final ValueGetter<bool>? hasMore;
   final EdgeInsets padding;
   final ValueChanged<int>? onLongActivate;
   final String? focusLabel;
@@ -69,6 +79,7 @@ typedef _GridGeometry = ({
 class _TvCenteredGridState extends State<TvCenteredGrid> {
   static const _stepDuration = Duration(milliseconds: 150);
   static const _loadMoreRetryDelay = Duration(seconds: 1);
+  static const _prefetchViewports = 2.5;
 
   final _focus = TvSelfManagedFocusNode();
   final _internalController = ScrollController();
@@ -82,7 +93,14 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
   Timer? _loadMoreCooldown;
   bool _needsRealignment = false;
   bool _layoutCheckPending = false;
+  bool _scrollFramePending = false;
+  bool _repeatScroll = false;
   bool _loadMorePending = false;
+  bool _loadMoreInFlight = false;
+  bool _prefetchActive = true;
+
+  bool get _hasMore =>
+      widget.onLoadMore != null && (widget.hasMore?.call() ?? true);
 
   ScrollController get _controller => widget.controller ?? _internalController;
 
@@ -110,6 +128,16 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
   void initState() {
     super.initState();
     _controller.addListener(_checkLoadMore);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Keep visited tabs mounted for cursor and scroll restoration. Hidden
+    // tabs and covered routes do not fill their pagination buffer.
+    _prefetchActive =
+        TickerMode.of(context) && (ModalRoute.isCurrentOf(context) ?? true);
+    if (_prefetchActive) _scheduleLayoutCheck();
   }
 
   @override
@@ -167,19 +195,30 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
   void _checkLoadMore() {
     final geometry = _geometry;
     final position = _position;
-    if (geometry == null || position == null) return;
-    if (position.extentAfter <= _rowStride(geometry) ||
+    if (geometry == null || position == null || !_prefetchActive) return;
+    final reserve = math.max(
+      geometry.viewportHeight * _prefetchViewports,
+      _rowStride(geometry) * 5,
+    );
+    // The remote cursor may already be several rows ahead of the animation.
+    final ahead = math.max(
+      position.pixels,
+      _cursor.value.scrollTarget ?? position.pixels,
+    );
+    if (position.maxScrollExtent - ahead <= reserve ||
         (_focus.hasPrimaryFocus && _atLastRow)) {
       _scheduleLoadMore();
-    } else {
+    } else if (!_loadMoreInFlight && !(_loadMoreCooldown?.isActive ?? false)) {
       // A pointer user can leave and revisit the prefetch zone after a failure.
       _requestedCount = null;
     }
   }
 
   void _scheduleLoadMore({bool retry = false}) {
-    if (_loadMorePending ||
-        widget.onLoadMore == null ||
+    if (!_prefetchActive ||
+        _loadMorePending ||
+        _loadMoreInFlight ||
+        !_hasMore ||
         widget.itemCount == 0) {
       return;
     }
@@ -188,18 +227,36 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
       return;
     }
     _loadMorePending = true;
-    // A scroll notification can arrive during layout. The caller may set state.
+    // Appending a page can cause a rebuild. Start the request outside layout.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadMorePending = false;
-      if (!mounted || widget.itemCount == 0) return;
-      final callback = widget.onLoadMore;
-      if (callback == null) return;
-      _requestedCount = widget.itemCount;
-      _loadMoreCooldown?.cancel();
-      _loadMoreCooldown = Timer(_loadMoreRetryDelay, () {});
-      callback();
+      if (!mounted || !_prefetchActive || !_hasMore || widget.itemCount == 0)
+        return;
+      unawaited(_loadMore(widget.onLoadMore!, widget.itemCount));
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> _loadMore(FutureOr<void> Function() callback, int count) async {
+    _requestedCount = count;
+    _loadMoreInFlight = true;
+    try {
+      await callback();
+    } catch (error) {
+      if (kDebugMode) debugPrint('TV feed pagination: $error');
+    } finally {
+      _loadMoreInFlight = false;
+      if (mounted) {
+        _loadMoreCooldown?.cancel();
+        if (widget.itemCount == count) {
+          // An empty/failed page leaves the existing cards and focus intact.
+          // A fresh Down at the end can retry after the cooldown.
+          _loadMoreCooldown = Timer(_loadMoreRetryDelay, () {});
+        } else {
+          _scheduleLayoutCheck();
+        }
+      }
+    }
   }
 
   void _clearScrollTarget() {
@@ -207,7 +264,7 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
     _cursor.value = (index: _cursor.value.index, scrollTarget: null);
   }
 
-  void _centerOn(int index, {bool jump = false}) {
+  void _centerOn(int index, {bool jump = false, bool repeat = false}) {
     final geometry = _geometry;
     final position = _position;
     if (geometry == null || position == null) {
@@ -229,7 +286,7 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
 
     // Publish the destination first. The overlay uses this offset while the
     // viewport animates, so two centered rows share the exact same cursor Y.
-    final request = ++_scrollRequest;
+    _scrollRequest++;
     _cursor.value = (index: index, scrollTarget: target);
     if (jump ||
         (position.pixels - target).abs() < 0.01 ||
@@ -240,20 +297,44 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
       _clearScrollTarget();
       return;
     }
-    unawaited(
-      position
-          .animateTo(
-            target,
-            duration: _stepDuration,
-            curve: Curves.easeOutCubic,
-          )
-          .whenComplete(() {
-            if (!mounted || request != _scrollRequest) return;
-            _clearScrollTarget();
-            // A mouse wheel can cancel the driven scroll before its target.
-            if (_focus.hasPrimaryFocus) _chooseVisibleRow();
-          }),
-    );
+    _repeatScroll = repeat;
+    if (_scrollFramePending) return;
+    _scrollFramePending = true;
+    // Collapse key repeats delivered in one frame into a single animation.
+    // The cursor keeps its exact selected row even before the cards mount.
+    WidgetsBinding.instance.scheduleFrameCallback((_) {
+      _scrollFramePending = false;
+      if (!mounted) return;
+      final target = _cursor.value.scrollTarget;
+      final position = _position;
+      final geometry = _geometry;
+      if (target == null || position == null || geometry == null) return;
+      final request = _scrollRequest;
+      final repeat = _repeatScroll;
+      final duration = repeat
+          ? Duration(
+              milliseconds:
+                  (((target - position.pixels).abs() / _rowStride(geometry)) *
+                          80)
+                      .round()
+                      .clamp(80, 220),
+            )
+          : _stepDuration;
+      unawaited(
+        position
+            .animateTo(
+              target,
+              duration: duration,
+              curve: repeat ? Curves.linear : Curves.easeOutCubic,
+            )
+            .whenComplete(() {
+              if (!mounted || request != _scrollRequest) return;
+              _clearScrollTarget();
+              // A mouse wheel can cancel the driven scroll before its target.
+              if (_focus.hasPrimaryFocus) _chooseVisibleRow();
+            }),
+      );
+    });
   }
 
   void _chooseVisibleRow() {
@@ -286,7 +367,7 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
     );
   }
 
-  bool _move(TraversalDirection direction, {bool retryLoadMore = true}) {
+  bool _move(TraversalDirection direction, {bool repeat = false}) {
     final geometry = _geometry;
     if (geometry == null || widget.itemCount == 0) return false;
     _chooseVisibleRow();
@@ -298,12 +379,17 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
       final nextRow = row + (direction == TraversalDirection.up ? -1 : 1);
       final firstInRow = nextRow * geometry.columns;
       if (nextRow < 0 || firstInRow >= widget.itemCount) {
-        if (direction == TraversalDirection.down) {
-          _scheduleLoadMore(retry: retryLoadMore);
+        if (direction == TraversalDirection.down && _hasMore) {
+          _scheduleLoadMore(retry: !repeat);
+          // While a page can still arrive, keep Down and the cursor here.
+          return true;
         }
         return false;
       }
-      _centerOn(math.min(firstInRow + _preferredColumn, widget.itemCount - 1));
+      _centerOn(
+        math.min(firstInRow + _preferredColumn, widget.itemCount - 1),
+        repeat: repeat,
+      );
       _checkLoadMore();
       return true;
     }
@@ -338,7 +424,7 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
     // Allow one deliberate edge press to reach the enclosing traversal policy.
     // Repeats stay in this grid when the remote is held at an edge.
     final isRepeat = event is KeyRepeatEvent;
-    return _move(direction, retryLoadMore: !isRepeat) || isRepeat
+    return _move(direction, repeat: isRepeat) || isRepeat
         ? KeyEventResult.handled
         : KeyEventResult.ignored;
   }
@@ -400,13 +486,12 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
     return IgnorePointer(
       child: ClipRect(
         child: ListenableBuilder(
-          listenable: Listenable.merge([_controller, _focus, _cursor]),
+          listenable: Listenable.merge([_focus, _cursor]),
           builder: (context, _) {
             if (!_focus.hasPrimaryFocus || widget.itemCount == 0) {
               return const SizedBox.expand();
             }
             final (index: index, scrollTarget: target) = _cursor.value;
-            final offset = target ?? _position?.pixels ?? 0;
             final col = index % geometry.columns;
             final visualColumn = geometry.direction == TextDirection.ltr
                 ? col
@@ -414,12 +499,12 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
             final left =
                 geometry.padding.left +
                 visualColumn * (geometry.cardWidth + geometry.crossAxisSpacing);
-            final top = _rowTop(index ~/ geometry.columns, geometry) - offset;
-            return Stack(
+            final top = _rowTop(index ~/ geometry.columns, geometry);
+            Widget outline(double offset) => Stack(
               children: [
                 Positioned(
                   left: left,
-                  top: top,
+                  top: top - offset,
                   width: geometry.cardWidth,
                   height: geometry.cardHeight,
                   child: DecoratedBox(
@@ -434,6 +519,13 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
                 ),
               ],
             );
+            // Only pointer scrolling needs a per-tick outline update.
+            return target != null
+                ? outline(target)
+                : ListenableBuilder(
+                    listenable: _controller,
+                    builder: (_, _) => outline(_position?.pixels ?? 0),
+                  );
           },
         ),
       ),
@@ -504,6 +596,9 @@ class _TvCenteredGridState extends State<TvCenteredGrid> {
                   controller: _controller,
                   primary: false,
                   padding: widget.padding,
+                  scrollCacheExtent: ScrollCacheExtent.pixels(
+                    math.min(cardHeight, 160),
+                  ),
                   physics: const AlwaysScrollableScrollPhysics(),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columns,
