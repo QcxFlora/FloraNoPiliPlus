@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:PiliPlus/common/widgets/flora/flora_tokens.dart';
 import 'package:PiliPlus/common/widgets/tv/tv_press_wrapper.dart';
-import 'package:PiliPlus/pages/video/widgets/player_focus.dart' show isPlayerBackKey;
+import 'package:PiliPlus/pages/video/widgets/player_focus.dart'
+    show isPlayerBackKey;
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
@@ -14,12 +15,12 @@ import 'package:material_ui/material_ui.dart';
 /// 交互设计：
 /// - 遥控器任意有效按键 -> [show]：只呼出、不抢焦点，4 秒无操作自动隐藏；
 /// - 菜单键 -> [toggleAndFocus]：呼出并把焦点移入本层（默认中心播放/暂停），
-///   顶区只有「弹幕设置」，中心是播放/暂停，底区是功能区；
-/// - 全屏播放中收到真实 `.paused` 事件（OK/媒体键/鼠标暂停）-> 自动呼出并
-///   把中心播放/暂停设为焦点；暂停期间常驻，状态回到 playing 后再按 4 秒
-///   自动隐藏并把焦点还给播放器；
-/// - 中心焦点左右：实际调用 `onBackward` / `onForward` 调整进度，上下进顶/底区；
-/// - 顶区 ArrowDown 回中心，底区 ArrowUp 回中心；区内左右移动；
+///   中心是纯图标的播放/暂停，底栏是选集、清晰度、弹幕设置，窗口态还有全屏；
+/// - 全屏已加载播放中收到真实 `.paused` 事件（OK/媒体键/鼠标暂停），或挂载时
+///   已处于全屏已加载的暂停态 -> 自动呼出并把中心播放/暂停设为焦点；暂停期间
+///   常驻，状态回到 playing 后再按 4 秒自动隐藏并把焦点还给播放器；
+/// - 中心焦点左右：实际调用 `onBackward` / `onForward` 调整进度；向上留在中心，
+///   向下进底栏；底栏向上回中心；区间内左右移动并环绕；
 /// - 所有方向键 / OK 都由本层消费，不会漏给祖先 PlayerFocus；
 /// - 菜单键收起并把焦点还给呼出前的节点。Back 在全屏时同时退出全屏。
 ///
@@ -52,7 +53,7 @@ class TvPlayerControls extends StatefulWidget {
   State<TvPlayerControls> createState() => TvPlayerControlsState();
 }
 
-enum _TvZone { top, center, bottom }
+enum _TvZone { center, bottom }
 
 class TvPlayerControlsState extends State<TvPlayerControls> {
   static const Duration _autoHideAfter = Duration(seconds: 4);
@@ -64,17 +65,13 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     debugLabel: 'tvPlayerControlsScope',
     canRequestFocus: false,
   );
-  final FocusNode _danmakuFocus = FocusNode(
-    debugLabel: 'tvPlayerControlsDanmaku',
-    canRequestFocus: false,
-  );
   final FocusNode _centerFocus = FocusNode(
     debugLabel: 'tvPlayerControlsCenter',
     canRequestFocus: false,
   );
-  // Bottom order: episodes, quality, enter fullscreen (when windowed).
+  // Bottom order: episodes, quality, danmaku, enter fullscreen (when windowed).
   final List<FocusNode> _bottomFocus = List<FocusNode>.generate(
-    3,
+    4,
     (i) => FocusNode(
       debugLabel: 'tvPlayerControlsBottom$i',
       canRequestFocus: false,
@@ -143,7 +140,6 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
       _bottomFocus[i].removeListener(_bottomFocusListeners[i]);
       _bottomFocus[i].dispose();
     }
-    _danmakuFocus.dispose();
     _centerFocus.dispose();
     _scopeFocus.dispose();
     super.dispose();
@@ -161,9 +157,8 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     );
     // controller teardown 会清空 status listener；同一 controller 重建媒体后
     // 重新挂一次（Set 语义，重复注册无副作用）。
-    _dataStatusSub = widget.controller.dataStatus.listen(
-      (_) => _readdStatusListener(),
-    );
+    _dataStatusSub = widget.controller.dataStatus.listen(_onDataStatusChanged);
+    _showPausedAfterFocusSettles();
   }
 
   void _unbindPlayerState() {
@@ -186,10 +181,41 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     });
   }
 
+  void _showPausedAfterFocusSettles() {
+    final controller = _attachedStatusController;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(_attachedStatusController, controller)) return;
+      FocusManager.instance.applyFocusChangesIfNeeded();
+      if (mounted) _autoEnterOnPause(_status);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _onDataStatusChanged(DataStatus status) {
+    if (!mounted) return;
+    _readdStatusListener();
+    if (status == DataStatus.loaded) {
+      if (_visible) {
+        _restartTimers();
+      } else {
+        _showPausedAfterFocusSettles();
+      }
+      return;
+    }
+    if (!_visible) return;
+    if (_isFullScreen && _status.isPaused) {
+      // 媒体未加载（重新打开/切换中）的暂停态不保留暂停覆盖层。
+      _collapse();
+    } else {
+      _restartTimers();
+    }
+  }
+
   void _handleStatus(PlayerStatus status) {
     if (!mounted) return;
     final previous = _lastStatus;
     _lastStatus = status;
+    if (_visible && previous != status) setState(() {});
     if (status.isPlaying) {
       // 暂停时自动呼出的覆盖层恢复播放后回到正常的 4 秒隐藏节奏。
       if (_visible) _restartTimers(status: status);
@@ -213,24 +239,27 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
       _restartTimers();
     }
     setState(() {});
+    if (_isFullScreen && !_visible) _showPausedAfterFocusSettles();
   }
 
   void _onControlsLockChanged() {
     if (!mounted) return;
-    if (widget.controller.controlsLock.value && _visible) {
-      // 控件锁打开时不保留覆盖层，也不参与后续自动呼出。
-      _collapse();
+    if (widget.controller.controlsLock.value) {
+      if (_visible) {
+        // 控件锁打开时不保留覆盖层，也不参与后续自动呼出。
+        _collapse();
+      }
+      return;
     }
+    if (!_visible) _showPausedAfterFocusSettles();
   }
 
-  /// 全屏播放真正进入暂停后，自动呼出覆盖层并把焦点放到中心。
+  /// 全屏已加载播放真正进入暂停后，自动呼出覆盖层并把焦点放到中心。
   ///
   /// 仅在页面仍是当前路由、当前焦点属于本播放器局部时执行；弹幕/选集/
   /// 对话框等弹层持有焦点，或焦点在右栏/评论列表时不抢。
   void _autoEnterOnPause(PlayerStatus status) {
-    final controller = widget.controller;
-    if (!controller.isFullScreen.value) return;
-    if (controller.controlsLock.value) return;
+    if (!_shouldAutoPresentPause(status)) return;
     final route = ModalRoute.of(context);
     if (route != null && !route.isCurrent) return;
     if (!_isFocusLocalToPlayer()) return;
@@ -242,11 +271,28 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     focusFirst();
   }
 
+  bool get _isVideoLoaded =>
+      widget.controller.dataStatus.value == DataStatus.loaded;
+
+  bool _shouldAutoPresentPause(PlayerStatus status) {
+    final controller = widget.controller;
+    return controller.isFullScreen.value &&
+        !controller.controlsLock.value &&
+        status.isPaused &&
+        _isVideoLoaded;
+  }
+
   /// 当前焦点是否在本播放器局部：焦点节点是覆盖层的祖先（PlayerFocus），
   /// 或就在覆盖层内部。右栏、弹层、别的页面都不满足。
   bool _isFocusLocalToPlayer() {
-    final focusContext = FocusManager.instance.primaryFocus?.context;
-    if (focusContext == null) return false;
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null ||
+        identical(primary, FocusManager.instance.rootScope)) {
+      // 尚无明确焦点时（挂载首帧）允许接管到中心。
+      return true;
+    }
+    final focusContext = primary.context;
+    if (focusContext == null) return true;
     if (identical(focusContext, context)) return true;
     var focusIsAncestor = false;
     (context as Element).visitAncestorElements((element) {
@@ -313,12 +359,9 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   }
 
   bool _isControlNode(FocusNode node) =>
-      node == _danmakuFocus ||
-      node == _centerFocus ||
-      _bottomFocus.contains(node);
+      node == _centerFocus || _bottomFocus.contains(node);
 
   void _setFocusable(bool value) {
-    _danmakuFocus.canRequestFocus = value;
     _centerFocus.canRequestFocus = value;
     for (var i = 0; i < _bottomFocus.length; i++) {
       _bottomFocus[i].canRequestFocus = value && i < _bottomCount;
@@ -331,7 +374,7 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     final token = _hideToken;
     _hideTimer?.cancel();
     _hideTimer = null;
-    // 全屏暂停时覆盖层常驻：用户正是通过这里的三分区来恢复播放，
+    // 全屏暂停时覆盖层常驻：用户正是通过这里恢复播放，
     // 不能 4 秒后自己消失。恢复 playing 后会再次走到这里重新计时。
     if (!_isPausedFullScreen(status ?? _status)) {
       _hideTimer = Timer(_autoHideAfter, () {
@@ -347,7 +390,10 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   }
 
   bool _isPausedFullScreen(PlayerStatus status) =>
-      widget.controller.isFullScreen.value && status.isPaused;
+      widget.controller.isFullScreen.value &&
+      status.isPaused &&
+      !widget.controller.controlsLock.value &&
+      _isVideoLoaded;
 
   void _cancelTimers() {
     _hideToken++;
@@ -465,7 +511,6 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   }
 
   _TvZone _zoneOf(FocusNode? node) {
-    if (node == _danmakuFocus) return _TvZone.top;
     if (node != null && _bottomFocus.contains(node)) return _TvZone.bottom;
     return _TvZone.center;
   }
@@ -475,13 +520,12 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
       case _TvZone.center:
         // 中心左右真正调进度；节流避免连发/抖动造成多次 seek。
         _seekBy(forward: delta > 0);
-      case _TvZone.top:
-        // 顶区当前只有一个动作，保持在顶区，不让按键漏给 PlayerFocus。
-        _requestFocus(_danmakuFocus);
       case _TvZone.bottom:
         final length = _bottomCount;
         var index = _bottomFocus.indexWhere((node) => node.hasFocus);
-        if (index < 0 || index >= length) index = _lastBottomIndex.clamp(0, length - 1);
+        if (index < 0 || index >= length) {
+          index = _lastBottomIndex.clamp(0, length - 1);
+        }
         final next = (index + delta) % length;
         _lastBottomIndex = next;
         _requestFocus(_bottomFocus[next]);
@@ -491,10 +535,8 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   void _handleUp(_TvZone zone) {
     switch (zone) {
       case _TvZone.center:
-        _requestFocus(_danmakuFocus);
-      case _TvZone.top:
-        // 已在顶区，消费按键保持焦点不动。
-        break;
+        // 顶区已移除；中心向上留在中心，不漏给 PlayerFocus。
+        _requestFocus(_centerFocus);
       case _TvZone.bottom:
         _requestFocus(_centerFocus);
     }
@@ -505,10 +547,8 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
       case _TvZone.center:
         final index = _lastBottomIndex.clamp(0, _bottomCount - 1);
         _requestFocus(_bottomFocus[index]);
-      case _TvZone.top:
-        _requestFocus(_centerFocus);
       case _TvZone.bottom:
-        // 已在底区，消费按键保持焦点不动。
+        // 已在底栏，消费按键保持焦点不动。
         break;
     }
   }
@@ -561,8 +601,6 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     if (!_visible) return;
     if (node == _centerFocus) {
       _togglePlayPause();
-    } else if (node == _danmakuFocus) {
-      _buildTopActions().first.onTap();
     } else {
       final index = _bottomFocus.indexOf(node);
       if (index < 0) return;
@@ -576,26 +614,9 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
     return _TvAction(
       id: 'center',
       icon: isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-      label: isPlaying ? '暂停' : '播放',
+      label: isPlaying ? '暂停' : '继续播放',
       onTap: _togglePlayPause,
     );
-  }
-
-  List<_TvAction> _buildTopActions() {
-    return <_TvAction>[
-      _TvAction(
-        id: 'danmaku',
-        icon: Icons.tune_rounded,
-        label: '弹幕设置',
-        onTap: () {
-          // 先把焦点还给播放器再打开弹层：page route 会记住这个焦点，
-          // 弹层关闭后 Flutter 的 route focus 恢复会回到播放器。
-          // 若当前环境没有弹层（入口不可用），也保证焦点不丢。
-          _collapse();
-          widget.onDanmakuSettings?.call();
-        },
-      ),
-    ];
   }
 
   List<_TvAction> _buildBottomActions() {
@@ -622,6 +643,18 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
           widget.onQuality?.call();
         },
       ),
+      _TvAction(
+        id: 'danmaku',
+        icon: Icons.tune_rounded,
+        label: '弹幕设置',
+        onTap: () {
+          // 先把焦点还给播放器再打开弹层：page route 会记住这个焦点，
+          // 弹层关闭后 Flutter 的 route focus 恢复会回到播放器。
+          // 若当前环境没有弹层（入口不可用），也保证焦点不丢。
+          _collapse();
+          widget.onDanmakuSettings?.call();
+        },
+      ),
       if (!_isFullScreen)
         _TvAction(
           id: 'fullscreen',
@@ -642,10 +675,8 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   @override
   Widget build(BuildContext context) {
     final centerAction = _buildCenterAction();
-    final topActions = _buildTopActions();
     final bottomActions = _buildBottomActions();
-    final reduceMotion =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return IgnorePointer(
       key: const ValueKey('tv-player-controls-root'),
       ignoring: !_visible,
@@ -684,31 +715,11 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
               builder: (context, constraints) {
                 final dense = constraints.maxHeight < 300;
                 final compact = dense || constraints.maxWidth < 480;
-                final topInset = dense ? FloraTokens.sp1 : FloraTokens.sp5;
                 final bottomInset = dense ? FloraTokens.sp1 : FloraTokens.sp5;
-                final sideInset = compact
-                    ? FloraTokens.sp2
-                    : FloraTokens.sp5;
+                final sideInset = compact ? FloraTokens.sp2 : FloraTokens.sp5;
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    Align(
-                      alignment: Alignment.topCenter,
-                      child: Padding(
-                        padding: EdgeInsets.only(top: topInset),
-                        child: _TvActionButton(
-                          key: ValueKey(
-                            'tv-controls-${topActions.first.id}',
-                          ),
-                          action: topActions.first,
-                          focusNode: _danmakuFocus,
-                          visible: _visible,
-                          compact: compact,
-                          variant: _TvActionVariant.top,
-                          onTap: () => _handleTap(_danmakuFocus),
-                        ),
-                      ),
-                    ),
                     Align(
                       alignment: Alignment.center,
                       child: _TvActionButton(
@@ -730,6 +741,7 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
                           bottom: bottomInset,
                         ),
                         child: _TvHudSurface(
+                          key: const ValueKey('tv-controls-bottom-hud'),
                           compact: compact,
                           child: Wrap(
                             alignment: WrapAlignment.center,
@@ -765,10 +777,10 @@ class TvPlayerControlsState extends State<TvPlayerControls> {
   }
 }
 
-enum _TvActionVariant { top, center, bottom }
+enum _TvActionVariant { center, bottom }
 
 class _TvHudSurface extends StatelessWidget {
-  const _TvHudSurface({required this.compact, required this.child});
+  const _TvHudSurface({super.key, required this.compact, required this.child});
 
   final bool compact;
   final Widget child;
@@ -826,29 +838,16 @@ class _TvActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = ColorScheme.of(context);
     final panel = FloraTokens.panel(scheme);
-    final line = FloraTokens.line(scheme);
     final accent = FloraTokens.accent(scheme);
-    final reduceMotion =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final isCenter = variant == _TvActionVariant.center;
-    final isTop = variant == _TvActionVariant.top;
-    final minHeight = switch (variant) {
-      _TvActionVariant.center => compact ? 36.0 : 48.0,
-      _TvActionVariant.top => compact ? 28.0 : 36.0,
-      _TvActionVariant.bottom => compact ? 28.0 : 40.0,
-    };
-    final horizontal = switch (variant) {
-      _TvActionVariant.center => compact ? FloraTokens.sp3 : 20.0,
-      _TvActionVariant.top => compact ? FloraTokens.sp2 : FloraTokens.sp3,
-      _TvActionVariant.bottom => compact ? 6.0 : FloraTokens.sp3,
-    };
+    final minHeight = compact ? 28.0 : 40.0;
+    final horizontal = compact ? 6.0 : FloraTokens.sp3;
     final vertical = compact ? FloraTokens.sp1 : FloraTokens.sp2;
-    final iconSize = isCenter
-        ? (compact ? 18.0 : 22.0)
-        : (compact ? 14.0 : FloraTokens.iconSize);
-    final fontSize = isCenter
-        ? (compact ? FloraTokens.fontContentSmall : 15.0)
-        : (compact ? FloraTokens.fontLabel : FloraTokens.fontContentSmall);
+    final iconSize = compact ? 14.0 : FloraTokens.iconSize;
+    final fontSize = compact
+        ? FloraTokens.fontLabel
+        : FloraTokens.fontContentSmall;
     final gap = compact ? FloraTokens.sp1 : FloraTokens.sp2;
 
     return TvPressWrapper(
@@ -863,25 +862,40 @@ class _TvActionButton extends StatelessWidget {
             animation: focusNode,
             builder: (context, _) {
               final focused = visible && focusNode.hasFocus;
-              final Color background;
-              final Color foreground;
-              final Color iconColor;
-              final Color borderColor;
               if (isCenter) {
-                background = focused ? accent : scheme.onSurface;
-                foreground = focused ? scheme.onPrimary : scheme.surface;
-                iconColor = foreground;
-                borderColor = focused ? accent : Colors.transparent;
-              } else {
-                background = focused
-                    ? Color.alphaBlend(accent.withValues(alpha: 0.14), panel)
-                    : panel;
-                foreground = focused ? accent : scheme.onSurface;
-                iconColor = focused ? accent : FloraTokens.muted(scheme);
-                borderColor = focused
-                    ? accent
-                    : (isTop ? line : Colors.transparent);
+                // 中心只画图标：暂停态为醒目的白色/主题色三角，不放面板或文字。
+                return Semantics(
+                  button: true,
+                  focused: focused,
+                  label: action.label,
+                  child: ExcludeSemantics(
+                    child: SizedBox(
+                      width: compact ? 64.0 : 112.0,
+                      height: compact ? 64.0 : 112.0,
+                      child: Center(
+                        child: Icon(
+                          action.icon,
+                          size: compact ? 40.0 : 64.0,
+                          color: focused ? accent : Colors.white,
+                          shadows: const [
+                            Shadow(
+                              color: Color(0x99000000),
+                              blurRadius: 12,
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
               }
+              final background = focused
+                  ? Color.alphaBlend(accent.withValues(alpha: 0.14), panel)
+                  : panel;
+              final foreground = focused ? accent : scheme.onSurface;
+              final iconColor = focused ? accent : FloraTokens.muted(scheme);
+              final borderColor = focused ? accent : Colors.transparent;
               final labelStyle = Theme.of(context).textTheme.labelMedium
                   ?.copyWith(
                     fontSize: fontSize,
@@ -918,16 +932,6 @@ class _TvActionButton extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: labelStyle,
                       ),
-                      if (isTop) ...[
-                        SizedBox(
-                          width: compact ? FloraTokens.sp2 : FloraTokens.sp3,
-                        ),
-                        Container(
-                          width: compact ? 14.0 : 20.0,
-                          height: FloraTokens.hairline,
-                          color: focused ? accent : line,
-                        ),
-                      ],
                     ],
                   ),
                 ),

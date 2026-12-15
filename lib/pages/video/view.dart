@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show StreamSubscription, unawaited;
 import 'dart:io' show Platform;
 import 'dart:math';
 
@@ -57,6 +57,7 @@ import 'package:PiliPlus/pages/video/widgets/tv_video_sidebar.dart';
 import 'package:PiliPlus/pages/video/widgets/tv_player_controls.dart';
 import 'package:PiliPlus/pages/video/widgets/tv_video_layout.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
@@ -95,13 +96,17 @@ class VideoPlaybackStart {
     this.video, {
     required this.isActive,
     required this.attachPlayer,
+    this.onTvFullScreenEntered,
   });
 
   final VideoDetailController video;
   final bool Function() isActive;
   final VoidCallback attachPlayer;
+  final VoidCallback? onTvFullScreenEntered;
   Future<void>? _sourceLoad;
+  StreamSubscription<bool>? _fullScreenSub;
   bool _starting = false;
+  bool _tvFullScreenPending = PlatformUtils.isTv;
 
   PlPlayerController get _player => video.plPlayerController;
 
@@ -113,12 +118,60 @@ class VideoPlaybackStart {
       _player.cid == video.cid.value &&
       _player.videoPlayerController != null;
 
-  Future<void> loadSource({bool autoFullScreenFlag = false}) =>
+  Future<void> initialize({bool directPlayback = false}) {
+    if (PlatformUtils.isTv) {
+      if (directPlayback) video.autoPlay = true;
+      // Manual fullscreen also satisfies the one-time entry for this page.
+      _fullScreenSub ??= _player.isFullScreen.listen((fullScreen) {
+        if (fullScreen &&
+            _hasSource &&
+            _player.cid == video.cid.value &&
+            isActive()) {
+          _tvFullScreenPending = false;
+        }
+      });
+    }
+    if (video.autoPlay) attachPlayer();
+    return _loadSource(autoFullScreenFlag: !PlatformUtils.isTv);
+  }
+
+  Future<void> _loadSource({bool autoFullScreenFlag = false}) =>
       _sourceLoad ??= video
           .queryVideoUrl(autoFullScreenFlag: autoFullScreenFlag)
           .whenComplete(() {
             _sourceLoad = null;
           });
+
+  /// Enter fullscreen once, when this page's media actually begins playing.
+  /// Loading, preloading, and later resumes after Back must not enter it.
+  void onPlayerStatus(PlayerStatus status) {
+    if (!_tvFullScreenPending ||
+        !status.isPlaying ||
+        !video.autoPlay ||
+        !_hasSource ||
+        _player.cid != video.cid.value ||
+        _player.dataStatus.value != DataStatus.loaded ||
+        _player.videoPlayerController == null) {
+      return;
+    }
+    _tvFullScreenPending = false;
+    if (!isActive() || _player.isDesktopPip || _player.isFullScreen.value) {
+      return;
+    }
+    unawaited(_enterTvFullScreen());
+  }
+
+  Future<void> _enterTvFullScreen() async {
+    await _player.triggerFullScreen(status: true);
+    if (isActive() && _player.isFullScreen.value) {
+      onTvFullScreenEntered?.call();
+    }
+  }
+
+  void dispose() {
+    _tvFullScreenPending = false;
+    _fullScreenSub?.cancel();
+  }
 
   /// A preloaded source isn't a playing video. Let the first OK start it,
   /// and only let later presses toggle an already started player.
@@ -144,7 +197,7 @@ class VideoPlaybackStart {
       if (pendingLoad != null) {
         await pendingLoad;
       } else if (!video.isQuerying && !_hasSource) {
-        await loadSource();
+        await _loadSource();
       }
       if (!isActive() ||
           cid != video.cid.value ||
@@ -158,12 +211,15 @@ class VideoPlaybackStart {
       attachPlayer();
       video.autoPlay = true;
       if (_hasReadyPlayer) {
-        if (_player.autoEnterFullScreen) {
+        if (!PlatformUtils.isTv && _player.autoEnterFullScreen) {
           unawaited(_player.triggerFullScreen());
         }
         await _player.play();
       } else {
-        await video.playerInit(autoplay: true, autoFullScreenFlag: true);
+        await video.playerInit(
+          autoplay: true,
+          autoFullScreenFlag: !PlatformUtils.isTv,
+        );
       }
     } finally {
       _starting = false;
@@ -190,6 +246,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     isActive: () =>
         mounted && isShowing && ModalRoute.isCurrentOf(context) == true,
     attachPlayer: _attachPlayer,
+    onTvFullScreenEntered: () {
+      if (!tvPlayerFocusNode.hasFocus) tvFocusPlayer();
+    },
   );
 
   /// 电视端大号覆盖控制层：播放器按键时由 PlayerFocus 回调驱动显隐
@@ -298,25 +357,11 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   // 获取视频资源，初始化播放器
   void videoSourceInit() {
-    final isTv = PlatformUtils.isTv;
-    final directPlayback =
-        isTv && videoDetailController.args['autoFullScreen'] == true;
-    if (directPlayback) videoDetailController.autoPlay = true;
-
-    // TV 短按停留在详情；长按是本次入口的明确请求，不受自动全屏偏好限制。
-    if (videoDetailController.autoPlay) _attachPlayer();
-    final initialization = _playbackStart.loadSource(autoFullScreenFlag: !isTv);
-    if (directPlayback) {
-      initialization.then((_) {
-        if (mounted &&
-            isShowing &&
-            ModalRoute.isCurrentOf(context) == true &&
-            videoDetailController.videoState.value &&
-            !isFullScreen) {
-          plPlayerController!.triggerFullScreen(status: true);
-        }
-      });
-    }
+    unawaited(
+      _playbackStart.initialize(
+        directPlayback: videoDetailController.args['autoFullScreen'] == true,
+      ),
+    );
   }
 
   void positionListener(Duration position) {
@@ -356,6 +401,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   // 播放器状态监听
   Future<void> playerListener(PlayerStatus status) async {
+    _playbackStart.onPlayerStatus(status);
     final isPlaying = status.isPlaying;
     try {
       if (videoDetailController.scrollCtr.hasClients) {
@@ -445,6 +491,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   @override
   void dispose() {
+    _playbackStart.dispose();
     plPlayerController
       ?..removeStatusLister(playerListener)
       ..removePositionListener(positionListener);

@@ -1586,42 +1586,51 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                  AppBarAni(
-                    isTop: true,
-                    controller: _animationController,
-                    isFullScreen: isFullScreen,
-                    removeSafeArea: plPlayerController.removeSafeArea,
-                    child: plPlayerController.isDesktopPip
-                        ? GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onPanStart: (_) => WindowController.instance.window
-                                ?.startDragging(),
-                            child: widget.headerControl,
-                          )
-                        : widget.headerControl,
-                  ),
-                  AppBarAni(
-                    isTop: false,
-                    controller: _animationController,
-                    isFullScreen: isFullScreen,
-                    removeSafeArea: plPlayerController.removeSafeArea,
-                    child:
-                        widget.bottomControl ??
-                        BottomControl(
-                          maxWidth: maxWidth,
-                          isFullScreen: isFullScreen,
-                          animCtr: _animationController,
-                          controller: plPlayerController,
-                          videoDetailController: videoDetailController,
-                          buildBottomControl: () => buildBottomControl(
-                            videoDetailController,
-                            maxWidth > maxHeight,
+                    Offstage(
+                      // The TV footer still opens the danmaku panel through the
+                      // mounted HeaderControl state.
+                      offstage:
+                          widget.tvOverlay != null &&
+                          !plPlayerController.isDesktopPip,
+                      child: AppBarAni(
+                        isTop: true,
+                        controller: _animationController,
+                        isFullScreen: isFullScreen,
+                        removeSafeArea: plPlayerController.removeSafeArea,
+                        child: plPlayerController.isDesktopPip
+                            ? GestureDetector(
+                                behavior: HitTestBehavior.translucent,
+                                onPanStart: (_) => WindowController
+                                    .instance
+                                    .window
+                                    ?.startDragging(),
+                                child: widget.headerControl,
+                              )
+                            : widget.headerControl,
+                      ),
+                    ),
+                    AppBarAni(
+                      isTop: false,
+                      controller: _animationController,
+                      isFullScreen: isFullScreen,
+                      removeSafeArea: plPlayerController.removeSafeArea,
+                      child:
+                          widget.bottomControl ??
+                          BottomControl(
+                            maxWidth: maxWidth,
+                            isFullScreen: isFullScreen,
+                            animCtr: _animationController,
+                            controller: plPlayerController,
+                            videoDetailController: videoDetailController,
+                            buildBottomControl: () => buildBottomControl(
+                              videoDetailController,
+                              maxWidth > maxHeight,
+                            ),
                           ),
-                        ),
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
-            ),
             ),
           ),
         ),
@@ -1981,8 +1990,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 : const SizedBox.shrink();
           }),
         // 电视端：大号覆盖控制层，放在 Stack 最上层，避免被控制条/弹幕遮挡
-        if (widget.tvOverlay != null)
-          Positioned.fill(child: widget.tvOverlay!),
+        if (widget.tvOverlay != null) Positioned.fill(child: widget.tvOverlay!),
       ],
     );
     if (PlatformUtils.isDesktop) {

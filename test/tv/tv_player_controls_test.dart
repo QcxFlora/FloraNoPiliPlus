@@ -46,26 +46,27 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
-  testWidgets('菜单打开中心，窗口底区只有选集、清晰度和全屏', (tester) async {
+  testWidgets('菜单打开中心，弹幕设置与其他功能共用底栏', (tester) async {
     final player = _PlayerControllerProbe();
     final host = await _pumpHost(tester, player);
     expect(_isHidden(tester), isTrue);
-    expect(find.text('播放'), findsOneWidget);
-    expect(find.text('弹幕设置'), findsOneWidget);
-    for (final id in ['episodes', 'quality', 'fullscreen']) {
-      expect(_control(id), findsOneWidget);
+    final bottom = _control('bottom-hud');
+    for (final id in ['episodes', 'quality', 'danmaku', 'fullscreen']) {
+      expect(
+        find.descendant(of: bottom, matching: _control(id)),
+        findsOneWidget,
+      );
     }
+    expect(_control('danmaku'), findsOneWidget);
+    expect(
+      tester.getTopLeft(bottom).dy,
+      greaterThan(tester.getBottomLeft(_control('center')).dy),
+    );
     _expectNoSeekButtons();
 
     await _open(tester);
     expect(host.playerFocus.hasPrimaryFocus, isFalse);
     await _key(tester, _up);
-    _expectFocus(tester, 'danmaku');
-    for (final key in [_up, _left, _right]) {
-      await _key(tester, key);
-      _expectFocus(tester, 'danmaku');
-    }
-    await _key(tester, _down);
     _expectFocus(tester, 'center');
     await _key(tester, _down);
     _expectFocus(tester, 'episodes');
@@ -121,12 +122,15 @@ void main() {
       withPanels: true,
       onQuality: () => qualityChanges++,
     );
-    for (final (key, control, label) in [
-      (_up, 'danmaku', '测试弹幕弹层'),
-      (_down, 'episodes', '测试选集弹层'),
+    for (final (right, control, label) in [
+      (2, 'danmaku', '测试弹幕弹层'),
+      (0, 'episodes', '测试选集弹层'),
     ]) {
       await _open(tester);
-      await _key(tester, key);
+      await _key(tester, _down);
+      for (var i = 0; i < right; i++) {
+        await _key(tester, _right);
+      }
       _expectFocus(tester, control);
       await _key(tester, _enter);
       expect(_isHidden(tester), isTrue);
@@ -165,7 +169,7 @@ void main() {
     _expectNoSeekButtons();
     _expectFocus(tester, 'center');
     await _key(tester, _down);
-    _expectFocus(tester, 'quality');
+    _expectFocus(tester, 'danmaku');
     await _key(tester, _right);
     _expectFocus(tester, 'episodes');
     await _key(tester, _right);
@@ -201,12 +205,17 @@ void main() {
     testWidgets('$description 一次退出全屏并留在视频路由', (tester) async {
       realController
         ..playerStatus = PlayerStatus.paused
+        ..dataStatus.value = DataStatus.loaded
         ..isFullScreen.value = true
         ..controlsLock.value = locked
         ..showControls.value = locked;
-      final host = await _pumpHost(tester, realController);
+      final host = await _pumpHost(
+        tester,
+        realController,
+        expectStartOnCenter: !locked,
+      );
       expect(host.navigator.canPop(), isTrue);
-      if (!locked) await _open(tester);
+      if (!locked) _expectResumeTriangle(tester);
       if (systemBack) {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
@@ -231,28 +240,50 @@ void main() {
     });
   }
 
-  testWidgets('全屏播放暂停才自动聚焦，播放继续后恢复隐藏计时', (tester) async {
-    final player = _PlayerControllerProbe()..isFullScreen.value = true;
+  testWidgets('全屏暂停显示居中三角，继续播放后恢复隐藏计时', (tester) async {
+    final player = _PlayerControllerProbe(initialStatus: PlayerStatus.playing)
+      ..isFullScreen.value = true;
     final host = await _pumpHost(tester, player);
-    expect(_isHidden(tester), isTrue);
-    player.emitStatus(PlayerStatus.playing);
-    await tester.pump();
     expect(_isHidden(tester), isTrue);
 
     player.emitStatus(PlayerStatus.paused);
     await tester.pump();
     _expectFocus(tester, 'center');
     expect(_isHidden(tester), isFalse);
-    expect(find.text('播放'), findsOneWidget);
+    _expectResumeTriangle(tester);
     await tester.pump(const Duration(seconds: 5));
     expect(_isHidden(tester), isFalse);
 
     await _key(tester, _enter);
     expect(player.doubleTapCount, 1);
-    expect(find.text('暂停'), findsOneWidget);
+    expect(_centerIcon(Icons.pause_rounded), findsOneWidget);
     await tester.pump(const Duration(seconds: 4, milliseconds: 100));
     expect(_isHidden(tester), isTrue);
     expect(host.playerFocus.hasPrimaryFocus, isTrue);
+    await _unmount(tester);
+  });
+
+  testWidgets('首帧已暂停的视频也能用中心三角恢复播放', (tester) async {
+    final player = _PlayerControllerProbe()..isFullScreen.value = true;
+    await _pumpHost(tester, player, expectStartOnCenter: true);
+    _expectResumeTriangle(tester);
+    await tester.tap(_control('center'));
+    await tester.pump();
+    expect(player.playerStatus, PlayerStatus.playing);
+    expect(player.doubleTapCount, 1);
+    await _unmount(tester);
+  });
+
+  testWidgets('未加载的视频暂停时不自动呼出控制层', (tester) async {
+    final player = _PlayerControllerProbe()
+      ..dataStatus.value = DataStatus.loading
+      ..isFullScreen.value = true;
+    await _pumpHost(tester, player);
+    expect(_isHidden(tester), isTrue);
+    player.dataStatus.value = DataStatus.loaded;
+    await tester.pumpAndSettle();
+    _expectFocus(tester, 'center');
+    _expectResumeTriangle(tester);
     await _unmount(tester);
   });
 
@@ -318,11 +349,11 @@ void main() {
       expect(player.playerStatus, PlayerStatus.paused);
       _expectFocus(tester, 'center');
       await pressUp();
-      _expectFocus(tester, 'danmaku');
-      await pressDown();
       _expectFocus(tester, 'center');
       await pressDown();
       _expectFocus(tester, 'episodes');
+      await pressUp();
+      _expectFocus(tester, 'center');
       expect(player.volumeCount, 0);
       expect(player.backward, isEmpty);
       expect(player.forward, isEmpty);
@@ -363,13 +394,19 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('320 窄视窗三个底区按钮可见且焦点按顺序环绕', (tester) async {
+  testWidgets('320 窄视窗四个底栏按钮可见且焦点按顺序环绕', (tester) async {
     const size = Size(320, 180);
     final player = _PlayerControllerProbe();
     await _pumpHost(tester, player, size: size);
     await _open(tester);
     await _key(tester, _down);
-    for (final id in ['episodes', 'quality', 'fullscreen', 'episodes']) {
+    for (final id in [
+      'episodes',
+      'quality',
+      'danmaku',
+      'fullscreen',
+      'episodes',
+    ]) {
       _expectFocus(tester, id);
       final rect = tester.getRect(_control(id));
       final screen = Offset.zero & size;
@@ -385,9 +422,9 @@ void main() {
   });
 
   for (final preloaded in [false, true]) {
-    testWidgets('首个 OK 等待取源后启播一次（已预初始化=$preloaded）', (tester) async {
+    testWidgets('首个 OK 真正起播才全屏（已预初始化=$preloaded）', (tester) async {
       final player = _PlayerControllerProbe(hasNativePlayer: false)
-        ..autoEnterFullScreen = preloaded;
+        ..emitPlayingOnPlay = false;
       final video = _VideoControllerProbe(player);
       final source = Completer<void>();
       video.onQuery = () async {
@@ -396,12 +433,8 @@ void main() {
         if (preloaded) video.makePlayerReady();
       };
       var attachments = 0;
-      final playback = VideoPlaybackStart(
-        video,
-        isActive: () => true,
-        attachPlayer: () => attachments++,
-      );
-      final initialization = playback.loadSource();
+      final playback = _bindPlayback(video, onAttach: () => attachments++);
+      final initialization = playback.initialize();
       final host = await _pumpHost(tester, player, playback: playback);
       await _key(tester, _enter);
       await tester.sendKeyDownEvent(_enter);
@@ -417,18 +450,34 @@ void main() {
       expect(video.queryFlags, [false]);
       expect(attachments, 1);
       expect(video.autoPlay, isTrue);
-      expect(video.initFlags, preloaded ? isEmpty : [(true, true)]);
-      expect(player.playCount, preloaded ? 1 : 0);
-      expect(player.fullscreenRequests, preloaded ? [true] : isEmpty);
+      expect(video.initFlags, preloaded ? isEmpty : [(true, false)]);
+      expect(player.playCount, 1);
+      expect(player.fullscreenRequests, isEmpty);
+      expect(player.isFullScreen.value, isFalse);
       expect(player.doubleTapCount, 0);
       expect(host.playerFocus.hasPrimaryFocus, isTrue);
 
+      player.emitStatus(PlayerStatus.playing);
+      await tester.pump();
+      expect(player.fullscreenRequests, [true]);
+      expect(player.isFullScreen.value, isTrue);
       await tester.sendKeyRepeatEvent(_enter);
       await tester.sendKeyUpEvent(_enter);
       await tester.pump();
       expect(player.doubleTapCount, 0);
       await _key(tester, _enter);
       expect(player.doubleTapCount, 1);
+      expect(player.playerStatus, PlayerStatus.paused);
+      _expectFocus(tester, 'center');
+      _expectResumeTriangle(tester);
+
+      await _key(tester, _back);
+      expect(player.isFullScreen.value, isFalse);
+      expect(find.byKey(_videoPageKey), findsOneWidget);
+      expect(host.playerFocus.hasPrimaryFocus, isTrue);
+      await _key(tester, _enter);
+      expect(player.playerStatus, PlayerStatus.playing);
+      expect(player.fullscreenRequests, [true, false]);
       await _unmount(tester);
     });
   }
@@ -443,12 +492,12 @@ void main() {
     };
     var active = true;
     var attachments = 0;
-    final playback = VideoPlaybackStart(
+    final playback = _bindPlayback(
       video,
       isActive: () => active,
-      attachPlayer: () => attachments++,
+      onAttach: () => attachments++,
     );
-    final initialization = playback.loadSource();
+    final initialization = playback.initialize();
     await _pumpHost(tester, player, playback: playback, withRemote: true);
     await tester.tap(find.text('OK'));
     active = false;
@@ -466,12 +515,8 @@ void main() {
     final video = _VideoControllerProbe(player);
     final source = Completer<void>();
     video.onQuery = () => source.future;
-    final playback = VideoPlaybackStart(
-      video,
-      isActive: () => true,
-      attachPlayer: () {},
-    );
-    final initialization = playback.loadSource();
+    final playback = _bindPlayback(video);
+    final initialization = playback.initialize();
     await _pumpHost(tester, player, playback: playback);
     await _key(tester, _enter);
     source.complete();
@@ -483,37 +528,64 @@ void main() {
     video.onQuery = () async => video.setUrls();
     await _key(tester, _enter);
     expect(video.queryFlags, [false, false]);
-    expect(video.initFlags, [(true, true)]);
+    expect(video.initFlags, [(true, false)]);
     expect(video.autoPlay, isTrue);
+    expect(player.fullscreenRequests, [true]);
     await _unmount(tester);
   });
 
-  testWidgets('自动播放已由初次取源启动时，加载中的 OK 不造成第二次启播', (tester) async {
+  for (final direct in [false, true]) {
+    testWidgets('自动播放和长按直达共用起播全屏（长按=$direct）', (tester) async {
+      final player = _PlayerControllerProbe(hasNativePlayer: false);
+      final video = _VideoControllerProbe(player)..autoPlay = !direct;
+      final source = Completer<void>();
+      late final int requestsForStaleCid;
+      video.onQuery = () async {
+        await source.future;
+        video.setUrls();
+        video.makePlayerReady();
+        player.cid = video.cid.value + 1;
+        player.emitStatus(PlayerStatus.playing);
+        requestsForStaleCid = player.fullscreenRequests.length;
+        player.cid = video.cid.value;
+        await player.play();
+      };
+      var attachments = 0;
+      final playback = _bindPlayback(video, onAttach: () => attachments++);
+      final initialization = playback.initialize(directPlayback: direct);
+      await _pumpHost(tester, player, playback: playback);
+      await _key(tester, _enter);
+      expect(player.isFullScreen.value, isFalse);
+      source.complete();
+      await tester.pump();
+      await initialization;
+      expect(video.queryFlags, [false]);
+      expect(video.initFlags, isEmpty);
+      expect(attachments, 1);
+      expect(player.playCount, 1);
+      expect(player.doubleTapCount, 0);
+      expect(player.playerStatus, PlayerStatus.playing);
+      expect(requestsForStaleCid, 0, reason: '旧 CID 的播放事件必须忽略');
+      expect(player.fullscreenRequests, [true]);
+      await _unmount(tester);
+    });
+  }
+
+  testWidgets('鼠标点击详情封面起播，预加载本身不进全屏', (tester) async {
     final player = _PlayerControllerProbe(hasNativePlayer: false);
-    final video = _VideoControllerProbe(player)..autoPlay = true;
-    final source = Completer<void>();
+    final video = _VideoControllerProbe(player);
     video.onQuery = () async {
-      await source.future;
       video.setUrls();
       video.makePlayerReady();
-      player.emitStatus(PlayerStatus.playing);
     };
-    var attachments = 0;
-    final playback = VideoPlaybackStart(
-      video,
-      isActive: () => true,
-      attachPlayer: () => attachments++,
-    );
-    final initialization = playback.loadSource();
+    final playback = _bindPlayback(video);
+    await playback.initialize();
     await _pumpHost(tester, player, playback: playback);
-    await _key(tester, _enter);
-    source.complete();
+    expect(player.fullscreenRequests, isEmpty);
+    await tester.tap(find.byKey(_coverKey));
     await tester.pump();
-    await initialization;
-    expect(video.initFlags, isEmpty);
-    expect(attachments, 0);
-    expect(player.doubleTapCount, 0);
-    expect(player.playerStatus, PlayerStatus.playing);
+    expect(player.fullscreenRequests, [true]);
+    expect(player.playCount, 1);
     await _unmount(tester);
   });
 }
@@ -555,6 +627,7 @@ class _PlayerControllerProbe extends Fake implements PlPlayerController {
   int doubleTapCount = 0;
   int volumeCount = 0;
   int playCount = 0;
+  bool emitPlayingOnPlay = true;
 
   @override
   void addStatusLister(ValueChanged<PlayerStatus> listener) {
@@ -576,7 +649,7 @@ class _PlayerControllerProbe extends Fake implements PlPlayerController {
   @override
   Future<void> play({bool repeat = false, bool hideControls = true}) async {
     playCount++;
-    emitStatus(PlayerStatus.playing);
+    if (emitPlayingOnPlay) emitStatus(PlayerStatus.playing);
   }
 
   @override
@@ -610,7 +683,11 @@ class _PlayerControllerProbe extends Fake implements PlPlayerController {
   }
 
   @override
-  bool exitFullScreenOnBack() => false;
+  bool exitFullScreenOnBack() {
+    if (!isFullScreen.value) return false;
+    unawaited(triggerFullScreen(status: false));
+    return true;
+  }
 }
 
 class _FakePlayer extends Fake implements Player {}
@@ -672,9 +749,32 @@ class _VideoControllerProbe extends Fake implements VideoDetailController {
   }) async {
     initFlags.add((autoplay, autoFullScreenFlag));
     makePlayerReady();
+    if (autoplay ?? autoPlay) await plPlayerController.play();
   }
 }
 
+VideoPlaybackStart _bindPlayback(
+  _VideoControllerProbe video, {
+  bool Function()? isActive,
+  VoidCallback? onAttach,
+}) {
+  late final VideoPlaybackStart playback;
+  playback = VideoPlaybackStart(
+    video,
+    isActive: isActive ?? () => true,
+    attachPlayer: () {
+      video.plPlayerController.addStatusLister(playback.onPlayerStatus);
+      onAttach?.call();
+    },
+  );
+  addTearDown(() {
+    video.plPlayerController.removeStatusLister(playback.onPlayerStatus);
+    playback.dispose();
+  });
+  return playback;
+}
+
+const _coverKey = ValueKey('tested-player-cover');
 const _videoPageKey = ValueKey('tested-video-page');
 
 class _PlayerHost extends StatefulWidget {
@@ -734,14 +834,30 @@ class _PlayerHostState extends State<_PlayerHost> {
           onMenu: () => _controlsKey.currentState?.toggleAndFocus(),
           onActivity: () => _controlsKey.currentState?.show(),
           focusNode: playerFocus,
-          child: TvPlayerControls(
-            key: _controlsKey,
-            controller: player,
-            onEpisodes: widget.withPanels ? () => _openPanel('测试选集弹层') : null,
-            onQuality: widget.onQuality,
-            onDanmakuSettings: widget.withPanels
-                ? () => _openPanel('测试弹幕弹层')
-                : null,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (widget.playback case final playback?)
+                Center(
+                  child: GestureDetector(
+                    key: _coverKey,
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => unawaited(playback.start()),
+                    child: const SizedBox(width: 112, height: 112),
+                  ),
+                ),
+              TvPlayerControls(
+                key: _controlsKey,
+                controller: player,
+                onEpisodes: widget.withPanels
+                    ? () => _openPanel('测试选集弹层')
+                    : null,
+                onQuality: widget.onQuality,
+                onDanmakuSettings: widget.withPanels
+                    ? () => _openPanel('测试弹幕弹层')
+                    : null,
+              ),
+            ],
           ),
         ),
         Positioned(
@@ -784,6 +900,7 @@ Future<_PlayerHostState> _pumpHost(
   VideoPlaybackStart? playback,
   bool withRemote = false,
   bool withPanels = false,
+  bool expectStartOnCenter = false,
   VoidCallback? onQuality,
 }) async {
   tester.view.physicalSize = size;
@@ -801,7 +918,11 @@ Future<_PlayerHostState> _pumpHost(
   final host = tester.state<_PlayerHostState>(find.byType(_PlayerHost));
   host.openVideoPage();
   await tester.pumpAndSettle();
-  expect(host.playerFocus.hasPrimaryFocus, isTrue);
+  if (expectStartOnCenter) {
+    _expectFocus(tester, 'center');
+  } else {
+    expect(host.playerFocus.hasPrimaryFocus, isTrue);
+  }
   return host;
 }
 
@@ -826,6 +947,25 @@ bool _isHidden(WidgetTester tester) => tester
     .ignoring;
 
 Finder _control(String id) => find.byKey(ValueKey('tv-controls-$id'));
+
+Finder _centerIcon(IconData icon) => find.descendant(
+  of: _control('center'),
+  matching: find.byIcon(icon),
+);
+
+void _expectResumeTriangle(WidgetTester tester) {
+  final triangle = _centerIcon(Icons.play_arrow_rounded);
+  expect(triangle, findsOneWidget);
+  expect(
+    find.descendant(of: _control('center'), matching: find.byType(Text)),
+    findsNothing,
+  );
+  expect(
+    tester.getCenter(triangle),
+    tester.getCenter(find.byKey(const ValueKey('tv-player-controls-root'))),
+  );
+  expect(tester.widget<Icon>(triangle).size, greaterThanOrEqualTo(40));
+}
 
 void _expectNoSeekButtons() {
   expect(_control('backward'), findsNothing);

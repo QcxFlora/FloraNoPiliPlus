@@ -321,6 +321,7 @@ List<SettingsModel> get playSettings => [
     leading: Icon(Icons.fullscreen_outlined),
     setKey: SettingBoxKey.enableAutoEnter,
     defaultVal: false,
+    tvHidden: true,
   ),
   const SwitchModel(
     title: '自动退出全屏',

@@ -651,7 +651,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   // 添加一个私有构造函数
   PlPlayerController._() {
-    if (PlatformUtils.isMobile && !DeviceUtils.isChromeOS) {
+    if (PlatformUtils.isMobile &&
+        !PlatformUtils.isTv &&
+        !DeviceUtils.isChromeOS) {
       _orientationListener = NativeDeviceOrientationPlatform.instance
           .onOrientationChanged(
             checkIsAutoRotate: checkIsAutoRotate,
@@ -1465,6 +1467,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     required bool isVertical,
     DeviceOrientation? orientation,
   }) {
+    if (PlatformUtils.isTv) return tvLandscapeMode();
     if (orientation == null && (mode == .none || mode == .gravity)) {
       return null;
     }
@@ -1627,6 +1630,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   bool get isCloseAll => _isCloseAll;
 
   Future<void>? resetScreenRotation() {
+    if (PlatformUtils.isTv) {
+      return PlatformUtils.isMobile ? tvLandscapeMode() : null;
+    }
     if (horizontalScreen) {
       return fullMode();
     } else {
@@ -1852,11 +1858,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   /// 返回键退出全屏，并清掉会留在详情页的全屏控件锁。
   bool exitFullScreenOnBack() {
     if (!isFullScreen.value || isDesktopPip) return false;
-    if (controlsLock.value) {
-      controlsLock.value = false;
-      controls = false;
-    }
-    unawaited(triggerFullScreen(status: false));
+    unawaited(
+      triggerFullScreen(status: false).whenComplete(() {
+        if (controlsLock.value) {
+          controlsLock.value = false;
+          controls = false;
+        }
+      }),
+    );
     return true;
   }
 

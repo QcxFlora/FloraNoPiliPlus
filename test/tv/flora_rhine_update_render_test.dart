@@ -16,7 +16,7 @@
 // * 播放器只渲染生产 `TvPlayerControls`，背景是自绘的「视频画面占位」，
 //   不引入真实视频帧或外网素材。控制器用 `implements PlPlayerController`
 //   的最小假探针（暂停、全屏、未锁控件），不启动 mpv、不创建真实播放器、
-//   不联网；三分区通过真实 `focusFirst()` 呼出并聚焦中心「播放」。
+//   不联网。按生产的全屏暂停状态自动显示中心三角和底栏。
 // * 只补齐 flutter_tester 缺失的三件事：临时 Hive（主题要读 Pref）、
 //   随包分发的 HarmonyOS Sans SC、`$FLUTTER_ROOT` 下的 MaterialIcons。
 //   主题仍然来自 `MyApp.getAllTheme()` 的深色生产主题，只重挂中文字族。
@@ -208,7 +208,7 @@ void main() {
     );
   }, skip: skipCapture);
 
-  testWidgets('RHINE 3/3 TV 播放器：全屏暂停三分区（假媒体、无 mpv）', (
+  testWidgets('RHINE 3/3 TV 播放器：全屏暂停三角和底栏（假媒体、无 mpv）', (
     tester,
   ) async {
     final controller = _ProbePlayerController();
@@ -224,10 +224,8 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
-    // 控制层初始隐藏；用真实 focusFirst() 呼出并聚焦中心播放键。
+    // 夹具使用真实挂载时的已加载暂停状态自动显示控件。
     expect(controlsKey.currentState, isNotNull);
-    controlsKey.currentState!.focusFirst();
-    await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
     expect(controller.playerStatus, PlayerStatus.paused);
@@ -237,13 +235,13 @@ void main() {
     final opacity = tester.widget<AnimatedOpacity>(
       find.byKey(const ValueKey<String>('tv-player-controls-opacity')),
     );
-    expect(opacity.opacity, 1.0, reason: 'focusFirst 后控制层必须完全显现');
+    expect(opacity.opacity, 1.0, reason: '全屏暂停后控制层必须完全显现');
     expect(
       FocusManager.instance.primaryFocus?.debugLabel,
       'tvPlayerControlsCenter',
     );
 
-    // 全屏暂停：顶区弹幕设置、中心播放、底区仅选集和清晰度。
+    // 全屏暂停时中心为继续播放三角，选集、清晰度和弹幕设置都在底栏。
     Finder button(String id) => find.byKey(ValueKey<String>('tv-controls-$id'));
     for (final id in ['danmaku', 'center', 'episodes', 'quality']) {
       expect(button(id), findsOneWidget, reason: '缺少 TV 播放器控制键：$id');
@@ -251,21 +249,36 @@ void main() {
     for (final id in ['backward', 'forward', 'fullscreen']) {
       expect(button(id), findsNothing, reason: '全屏覆层不显示该控制键：$id');
     }
-    for (final label in ['弹幕设置', '播放', '选集', '清晰度']) {
+    for (final label in ['弹幕设置', '选集', '清晰度']) {
       expect(find.text(label), findsOneWidget);
     }
     for (final label in ['暂停', '后退10秒', '前进10秒', '退出全屏']) {
       expect(find.text(label), findsNothing);
     }
 
-    final top = tester.getRect(button('danmaku'));
     final center = tester.getRect(button('center'));
     final episodes = tester.getRect(button('episodes'));
     final quality = tester.getRect(button('quality'));
-    expect(top.bottom, lessThan(center.top));
+    final danmaku = tester.getRect(button('danmaku'));
+    final triangle = find.descendant(
+      of: button('center'),
+      matching: find.byIcon(Icons.play_arrow_rounded),
+    );
+    expect(triangle, findsOneWidget);
+    expect(
+      find.descendant(of: button('center'), matching: find.byType(Text)),
+      findsNothing,
+    );
+    expect(tester.getCenter(triangle), center.center);
     expect(center.bottom, lessThan(episodes.top));
     expect(episodes.center.dy, closeTo(quality.center.dy, 0.5));
+    expect(episodes.center.dy, closeTo(danmaku.center.dy, 0.5));
     expect(episodes.right, lessThan(quality.left));
+    expect(quality.right, lessThan(danmaku.left));
+    expect(
+      find.descendant(of: button('bottom-hud'), matching: button('danmaku')),
+      findsOneWidget,
+    );
 
     await _capturePng(
       tester,
@@ -380,15 +393,18 @@ Future<void> _pumpPlayer(
         darkTheme: _theme,
         themeMode: ThemeMode.dark,
         home: Scaffold(
-          body: Stack(
-            fit: StackFit.expand,
-            children: <Widget>[
-              const _VideoPlaceholder(),
-              TvPlayerControls(
-                key: controlsKey,
-                controller: controller,
-              ),
-            ],
+          body: Focus(
+            autofocus: true,
+            child: Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                const _VideoPlaceholder(),
+                TvPlayerControls(
+                  key: controlsKey,
+                  controller: controller,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -485,7 +501,7 @@ class _ProbePlayerController extends Fake implements PlPlayerController {
   final RxBool controlsLock = false.obs;
 
   @override
-  final Rx<DataStatus> dataStatus = Rx<DataStatus>(DataStatus.none);
+  final Rx<DataStatus> dataStatus = Rx<DataStatus>(DataStatus.loaded);
 
   @override
   bool isLive = false;
