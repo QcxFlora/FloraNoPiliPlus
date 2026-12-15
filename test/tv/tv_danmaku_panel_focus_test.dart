@@ -7,6 +7,7 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' as flutter show PopScope;
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,8 @@ const _controlsRootKey = ValueKey('tv-player-controls-root');
 const _enter = LogicalKeyboardKey.enter;
 const _escape = LogicalKeyboardKey.escape;
 const _down = LogicalKeyboardKey.arrowDown;
+const _left = LogicalKeyboardKey.arrowLeft;
+const _up = LogicalKeyboardKey.arrowUp;
 const _right = LogicalKeyboardKey.arrowRight;
 const _ok = LogicalKeyboardKey.select;
 
@@ -47,28 +50,28 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
-  late int prevWeight;
-  late Set<int> prevBlockTypes;
-  late bool prevBlockColorful;
+  late double prevFontScale;
+  late double prevFontScaleFs;
+  late TvDanmakuPosition prevPosition;
 
   setUp(() {
-    prevWeight = DanmakuOptions.danmakuWeight;
-    prevBlockTypes = Set<int>.of(DanmakuOptions.blockTypes);
-    prevBlockColorful = DanmakuOptions.blockColorful;
-    DanmakuOptions.danmakuWeight = 5;
+    prevFontScale = DanmakuOptions.danmakuFontScale;
+    prevFontScaleFs = DanmakuOptions.danmakuFontScaleFS;
+    prevPosition = DanmakuOptions.tvDanmakuPosition;
+    DanmakuOptions.danmakuFontScale = 1.0;
+    DanmakuOptions.danmakuFontScaleFS = 1.2;
+    DanmakuOptions.setTvDanmakuPosition(TvDanmakuPosition.middle);
     controller.isFullScreen.value = false;
   });
 
   tearDown(() {
-    DanmakuOptions.danmakuWeight = prevWeight;
-    DanmakuOptions.blockTypes
-      ..clear()
-      ..addAll(prevBlockTypes);
-    DanmakuOptions.blockColorful = prevBlockColorful;
+    DanmakuOptions.danmakuFontScale = prevFontScale;
+    DanmakuOptions.danmakuFontScaleFS = prevFontScaleFs;
+    DanmakuOptions.setTvDanmakuPosition(prevPosition);
     controller.isFullScreen.value = false;
   });
 
-  testWidgets('底栏打开真实面板：首焦在可调滑杆，DPAD 调值/移动，类型组可开关', (
+  testWidgets('底栏打开真实面板：首焦在大小滑杆，DPAD 调值并可选择位置', (
     tester,
   ) async {
     final host = await _pumpHost(
@@ -92,85 +95,62 @@ void main() {
     await _key(tester, _enter);
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('屏蔽管理'), findsOneWidget);
-    expect(find.textContaining('智能云屏蔽 5 级'), findsOneWidget);
-    expect(
-      FocusManager.instance.primaryFocus?.debugLabel,
-      'tvDanmakuWeightSlider',
-      reason: '打开后的首焦必须落在真实可调的滑杆上',
-    );
+    expect(find.text('弹幕大小 120%'), findsOneWidget);
+    expect(find.text('弹幕位置'), findsOneWidget);
+    expect(find.byType(Slider), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNWidgets(3));
+    expect(find.textContaining('智能云屏蔽'), findsNothing);
+    expect(find.text('海量弹幕'), findsNothing);
+    final size = FocusManager.instance.primaryFocus;
+    expect(size?.debugLabel, 'tvDanmakuSizeSlider');
 
-    // 真实虚拟遥控器点击左右：走 TvRemoteTestHost 的 DirectionalFocusIntent，
-    // 必须落在滑杆调值上，不能被外壳方向遍历带走焦点。
-    await tester.tap(find.byIcon(Icons.keyboard_arrow_right));
-    await tester.pump();
-    expect(
-      DanmakuOptions.danmakuWeight,
-      6,
-      reason: '虚拟遥控左右键应调整滑杆值',
-    );
-    expect(
-      FocusManager.instance.primaryFocus?.debugLabel,
-      'tvDanmakuWeightSlider',
-      reason: '调值后仍是同一项焦点',
-    );
+    await _key(tester, _right);
+    expect(DanmakuOptions.danmakuFontScaleFS, 1.3);
+    expect(DanmakuOptions.danmakuFontScale, 1.3);
+    expect(FocusManager.instance.primaryFocus, same(size));
     await tester.tap(find.byIcon(Icons.keyboard_arrow_left));
     await tester.pump();
-    expect(DanmakuOptions.danmakuWeight, 5);
+    expect(DanmakuOptions.danmakuFontScaleFS, 1.2);
+    expect(FocusManager.instance.primaryFocus, same(size));
+    await tester.tap(find.byIcon(Icons.keyboard_arrow_right));
+    await tester.pump();
+    expect(DanmakuOptions.danmakuFontScaleFS, 1.3);
 
+    final positions = find.byType(ChoiceChip);
+    expect(find.text('弹幕大小 130%'), findsOneWidget);
+    expect(
+      tester.getCenter(find.byType(Slider)).dy,
+      lessThan(tester.getTopLeft(positions.first).dy),
+    );
     await _key(tester, _down);
-    expect(
-      FocusManager.instance.primaryFocus?.debugLabel,
-      isNot('tvDanmakuWeightSlider'),
-      reason: '上下键交还给焦点遍历，能离开滑杆',
+    final focusedIndex = List.generate(3, (index) => index).firstWhere(
+      (index) => _focusInside(tester, positions.at(index)),
+      orElse: () => -1,
     );
-
-    // 纯方向键从滑杆下移到真实类型屏蔽组，不直接 requestFocus。
-    const blockTypeByLabel = <String, int>{
-      '滚动': 2,
-      '顶部': 5,
-      '底部': 4,
-      '彩色': 6,
-      '高级': 7,
-    };
-    String? focusedLabel;
-    for (final label in blockTypeByLabel.keys) {
-      final chip = find.ancestor(
-        of: find.text(label),
-        matching: find.byType(InkWell),
-      );
-      if (chip.evaluate().isNotEmpty && _focusInside(tester, chip)) {
-        focusedLabel = label;
-        break;
-      }
+    expect(focusedIndex, greaterThanOrEqualTo(0));
+    for (var index = focusedIndex; index > 0; index--) {
+      await _key(tester, _left);
     }
-    expect(
-      focusedLabel,
-      isNotNull,
-      reason: '方向键应从滑杆进入可操作的按类型屏蔽选项',
-    );
-
-    final blockValue = blockTypeByLabel[focusedLabel]!;
-    final wasBlocked = DanmakuOptions.blockTypes.contains(blockValue);
-    final chipFocus = FocusManager.instance.primaryFocus!;
+    expect(_focusInside(tester, positions.first), isTrue);
+    await tester.tap(find.text('OK'));
+    await tester.pump();
+    expect(DanmakuOptions.tvDanmakuPosition, TvDanmakuPosition.top);
+    expect(tester.widget<ChoiceChip>(positions.first).selected, isTrue);
+    await _key(tester, _right);
+    await _key(tester, _right);
+    final bottom = FocusManager.instance.primaryFocus;
+    expect(_focusInside(tester, positions.last), isTrue);
     await _key(tester, _ok);
-    await tester.pump();
-    expect(DanmakuOptions.blockTypes.contains(blockValue), !wasBlocked);
-    expect(
-      FocusManager.instance.primaryFocus,
-      same(chipFocus),
-      reason: 'OK 切换多选组后焦点留在同一项',
-    );
+    expect(DanmakuOptions.tvDanmakuPosition, TvDanmakuPosition.bottom);
+    expect(tester.widget<ChoiceChip>(positions.last).selected, isTrue);
+    expect(FocusManager.instance.primaryFocus, same(bottom));
+    await _key(tester, _up);
+    expect(FocusManager.instance.primaryFocus, same(size));
 
-    await _key(tester, _ok);
-    await tester.pump();
-    expect(DanmakuOptions.blockTypes.contains(blockValue), wasBlocked);
+    await tester.tap(find.text('返回'));
+    await tester.pumpAndSettle();
 
-    await _key(tester, _escape);
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump();
-
-    expect(find.textContaining('屏蔽管理'), findsNothing);
+    expect(find.text('弹幕位置'), findsNothing);
     expect(controller.isFullScreen.value, isTrue);
     expect(host.pageBackCount, 0, reason: '关闭弹层不应触发全屏 PopScope');
     expect(
@@ -183,6 +163,9 @@ void main() {
       reason: '关闭后回到底栏同一项弹幕设置',
     );
     await _unmountAndFlushIo(tester);
+    expect(GStorage.setting.get(SettingBoxKey.tvDanmakuPosition), 'bottom');
+    expect(GStorage.setting.get(SettingBoxKey.danmakuFontScale), 1.3);
+    expect(GStorage.setting.get(SettingBoxKey.danmakuFontScaleFS), 1.3);
   });
 
   testWidgets('main.dart 式 Esc 早拦截只关弹层：不退出全屏、回焦同一项、可重开', (
@@ -210,22 +193,26 @@ void main() {
     await _key(tester, _right);
     await _key(tester, _enter);
     await tester.pumpAndSettle();
-    expect(find.textContaining('屏蔽管理'), findsOneWidget);
+    expect(find.text('弹幕位置'), findsOneWidget);
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      'tvDanmakuSizeSlider',
+    );
 
     // 面板仍打开时重复打开被拦下，不叠第二层路由、不泄漏首焦节点。
     final duplicate = host.showSetDanmaku(waitForTransition: true);
     expect(duplicate, isNull);
-    expect(find.textContaining('屏蔽管理'), findsOneWidget);
+    expect(find.text('弹幕位置'), findsOneWidget);
     expect(
       FocusManager.instance.primaryFocus?.debugLabel,
-      'tvDanmakuWeightSlider',
+      'tvDanmakuSizeSlider',
     );
 
     await _key(tester, _escape);
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump();
 
-    expect(find.textContaining('屏蔽管理'), findsNothing);
+    expect(find.text('弹幕位置'), findsNothing);
     expect(controller.isFullScreen.value, isTrue);
     expect(host.pageBackCount, 0);
     expect(
@@ -236,16 +223,16 @@ void main() {
     // 真正关闭完成后可以再次打开，重复打开保护已释放。
     await _key(tester, _enter);
     await tester.pumpAndSettle();
-    expect(find.textContaining('屏蔽管理'), findsOneWidget);
+    expect(find.text('弹幕位置'), findsOneWidget);
     expect(
       FocusManager.instance.primaryFocus?.debugLabel,
-      'tvDanmakuWeightSlider',
+      'tvDanmakuSizeSlider',
     );
 
     await _key(tester, _escape);
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump();
-    expect(find.textContaining('屏蔽管理'), findsNothing);
+    expect(find.text('弹幕位置'), findsNothing);
 
     // 面板关闭后，全屏 PopScope 仍按原语义处理下一次系统返回。
     await tester.binding.handlePopRoute();

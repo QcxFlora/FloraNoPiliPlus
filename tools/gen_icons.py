@@ -8,7 +8,7 @@
    - 字形 = #FFD9E4（同一个主题的 onContainer 亮粉）
 没有渐变、没有光晕、没有明暗层次。平涂。
 
-用法：python tools/gen_icons.py [--preview]
+用法：python tools/gen_icons.py [--preview | --startup-only]
 手机亮色资源由 phone/tools/recolor_phone_icons.py 生成，不覆盖。
 """
 from __future__ import annotations
@@ -150,7 +150,15 @@ def save(img: Image.Image, path: str) -> None:
     print("  %-70s %s" % (os.path.relpath(path, ROOT), img.size))
 
 
+def save_startup_banner() -> None:
+    banner = make_banner(2560, 1440).convert("RGB")
+    save(banner, os.path.join(ROOT, "assets", "images", "logo", "flora_tv_banner.png"))
+
+
 def main() -> None:
+    if "--startup-only" in sys.argv:
+        save_startup_banner()
+        return
     preview = "--preview" in sys.argv
     print("图标（深粉圆盘 + 亮粉の）：")
     for density, (legacy, foreground) in DENSITIES.items():
@@ -162,7 +170,7 @@ def main() -> None:
     banner = make_banner()
     for dpi in ("xhdpi", "xxhdpi"):
         save(banner, os.path.join(ANDROID_RES, f"drawable-{dpi}", "app_banner.png"))
-    save(banner, os.path.join(ROOT, "assets", "images", "logo", "flora_tv_banner.png"))
+    save_startup_banner()
 
     print("启动图：")
     for density, size in {

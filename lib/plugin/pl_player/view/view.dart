@@ -42,6 +42,7 @@ import 'package:PiliPlus/plugin/pl_player/models/double_tap_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/plugin/pl_player/models/gesture_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/app_bar_ani.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/backward_seek.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/bottom_control.dart';
@@ -201,6 +202,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
   StreamSubscription? _controlsListener;
   void _onControlChanged(bool val) {
+    if (_tvControlsOverlayActive) return;
     final visible = val && !plPlayerController.controlsLock.value;
 
     if ((widget.headerControl.key as GlobalKey<TimeBatteryMixin>).currentState
@@ -303,7 +305,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       });
     }
 
-    if (plPlayerController.enableTapDm) {
+    if (_enableTapDanmaku) {
       _tapGestureRecognizer = ImmediateTapGestureRecognizer(
         onTapDown: plPlayerController.enableShowDanmakuAdaptive.value
             ? _onTapDown
@@ -899,9 +901,24 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     );
   }
 
+  double screenRatio = 0.0;
+  bool isManualFS = true;
+
   PlPlayerController get plPlayerController => widget.plPlayerController;
 
   bool get isFullScreen => plPlayerController.isFullScreen.value;
+
+  /// 电视端 Flora 覆盖控制层接管播控。
+  ///
+  /// 此时原版 PiliPlus 的底部控制条、底部进度条、全屏锁/截图等只提供控件
+  /// 画面的组件一律不挂载，避免起播或进出全屏的帧里滑出原版 UI；顶部
+  /// [HeaderControl] 仍由 [Offstage] 保留挂载，供弹幕设置入口复用其 State。
+  bool get _tvControlsOverlayActive =>
+      widget.tvOverlay != null && !plPlayerController.isDesktopPip;
+
+  /// Flora 电视播控无需点击弹幕呼出原版悬停操作。
+  bool get _enableTapDanmaku =>
+      plPlayerController.enableTapDm && !_tvControlsOverlayActive;
 
   late final TransformationController _transformationController;
 
@@ -1142,7 +1159,10 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         plPlayerController.onDoubleTapCenter();
       default:
         if (_suspendedDm == null) {
-          plPlayerController.controls = !plPlayerController.showControls.value;
+          if (!_tvControlsOverlayActive) {
+            plPlayerController.controls =
+                !plPlayerController.showControls.value;
+          }
         } else if (_suspendedDm!.suspend) {
           _dmOffset.value = details.localPosition;
         } else {
@@ -1152,10 +1172,15 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   }
 
   void _onTapDown(TapDownDetails details) {
+    if (_tvControlsOverlayActive) return;
     final ctr = plPlayerController.danmakuController;
     if (ctr != null) {
-      final pos = details.localPosition;
-      final res = ctr.findSingleDanmaku(pos);
+      final top = DanmakuOptions.tvDanmakuPosition.topOffset(maxHeight);
+      final pos = details.localPosition - Offset(0, top);
+      final res =
+          pos.dy >= 0 && pos.dy < TvDanmakuPosition.viewportHeight(maxHeight)
+          ? ctr.findSingleDanmaku(pos)
+          : null;
       if (res != null) {
         final (dy, item) = res;
         if (item != _suspendedDm) {
@@ -1165,7 +1190,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             return;
           }
           _suspendedDm = item..suspend = true;
-          this.dy = dy;
+          this.dy = top + dy;
         }
       } else {
         _suspendedDm?.suspend = false;
@@ -1346,6 +1371,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       fontSize: 12,
     );
     final isLive = plPlayerController.isLive;
+    final tvOverlayActive = _tvControlsOverlayActive;
 
     final child = Stack(
       fit: StackFit.passthrough,
@@ -1354,7 +1380,17 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         _videoWidget,
 
         if (widget.danmuWidget case final danmaku?)
-          Positioned.fill(top: 4, child: danmaku),
+          ValueListenableBuilder<TvDanmakuPosition>(
+            valueListenable: DanmakuOptions.tvDanmakuPositionListenable,
+            builder: (context, position, child) => Positioned(
+              top: position.topOffset(maxHeight),
+              height: TvDanmakuPosition.viewportHeight(maxHeight),
+              left: 0,
+              right: 0,
+              child: ClipRect(child: child),
+            ),
+            child: danmaku,
+          ),
 
         if (!isLive)
           Positioned.fill(
@@ -1371,7 +1407,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             ),
           ),
 
-        if (plPlayerController.enableTapDm)
+        if (_enableTapDanmaku)
           Obx(
             () {
               if (!plPlayerController.enableShowDanmakuAdaptive.value) {
@@ -1598,9 +1634,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     Offstage(
                       // The TV footer still opens the danmaku panel through the
                       // mounted HeaderControl state.
-                      offstage:
-                          widget.tvOverlay != null &&
-                          !plPlayerController.isDesktopPip,
+                      offstage: tvOverlayActive,
                       child: AppBarAni(
                         isTop: true,
                         controller: _animationController,
@@ -1618,25 +1652,27 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                             : widget.headerControl,
                       ),
                     ),
-                    AppBarAni(
-                      isTop: false,
-                      controller: _animationController,
-                      isFullScreen: isFullScreen,
-                      removeSafeArea: plPlayerController.removeSafeArea,
-                      child:
-                          widget.bottomControl ??
-                          BottomControl(
-                            maxWidth: maxWidth,
-                            isFullScreen: isFullScreen,
-                            animCtr: _animationController,
-                            controller: plPlayerController,
-                            videoDetailController: videoDetailController,
-                            buildBottomControl: () => buildBottomControl(
-                              videoDetailController,
-                              maxWidth > maxHeight,
+                    // 电视端原版底栏只提供控件画面，Flora TV 控制层接管后不再挂载。
+                    if (!tvOverlayActive)
+                      AppBarAni(
+                        isTop: false,
+                        controller: _animationController,
+                        isFullScreen: isFullScreen,
+                        removeSafeArea: plPlayerController.removeSafeArea,
+                        child:
+                            widget.bottomControl ??
+                            BottomControl(
+                              maxWidth: maxWidth,
+                              isFullScreen: isFullScreen,
+                              animCtr: _animationController,
+                              controller: plPlayerController,
+                              videoDetailController: videoDetailController,
+                              buildBottomControl: () => buildBottomControl(
+                                videoDetailController,
+                                maxWidth > maxHeight,
+                              ),
                             ),
-                          ),
-                    ),
+                      ),
                   ],
                 ),
               ),
@@ -1659,57 +1695,59 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         //     child: const Text('scale'),
         //   ),
         // ),
-        Obx(
-          () =>
-              showRestoreScaleBtn.value && plPlayerController.showControls.value
-              ? Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 95),
-                    child: FilledButton.tonal(
-                      style: FilledButton.styleFrom(
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        backgroundColor: colorScheme.secondaryContainer
-                            .withValues(alpha: 0.8),
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.all(15),
-                        shape: const RoundedRectangleBorder(
-                          borderRadius: BorderRadius.all(
-                            Radius.circular(6),
+        if (!tvOverlayActive)
+          Obx(
+            () =>
+                showRestoreScaleBtn.value &&
+                    plPlayerController.showControls.value
+                ? Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 95),
+                      child: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          backgroundColor: colorScheme.secondaryContainer
+                              .withValues(alpha: 0.8),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(15),
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: BorderRadius.all(
+                              Radius.circular(6),
+                            ),
                           ),
                         ),
+                        onPressed: () async {
+                          showRestoreScaleBtn.value = false;
+                          final animController = AnimationController(
+                            vsync: this,
+                            duration: const Duration(milliseconds: 255),
+                          );
+                          final anim = animController.drive(
+                            Matrix4Tween(
+                              begin: _transformationController.value,
+                              end: Matrix4.identity(),
+                            ).chain(CurveTween(curve: Curves.easeOut)),
+                          );
+                          void listener() {
+                            _transformationController.value = anim.value;
+                          }
+
+                          animController.addListener(listener);
+                          await animController.forward(from: 0);
+                          animController
+                            ..removeListener(listener)
+                            ..dispose();
+                        },
+                        child: const Text('还原屏幕'),
                       ),
-                      onPressed: () async {
-                        showRestoreScaleBtn.value = false;
-                        final animController = AnimationController(
-                          vsync: this,
-                          duration: const Duration(milliseconds: 255),
-                        );
-                        final anim = animController.drive(
-                          Matrix4Tween(
-                            begin: _transformationController.value,
-                            end: Matrix4.identity(),
-                          ).chain(CurveTween(curve: Curves.easeOut)),
-                        );
-                        void listener() {
-                          _transformationController.value = anim.value;
-                        }
-
-                        animController.addListener(listener);
-                        await animController.forward(from: 0);
-                        animController
-                          ..removeListener(listener)
-                          ..dispose();
-                      },
-                      child: const Text('还原屏幕'),
                     ),
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
+                  )
+                : const SizedBox.shrink(),
+          ),
 
-        /// 进度条 live模式下禁用
-        if (!isLive)
+        /// 进度条 live模式下禁用；电视端由 Flora TV 控制层接管，不画原版底部进度条
+        if (!isLive && !tvOverlayActive)
           Positioned(
             bottom: -2.2,
             left: 0,
@@ -1803,7 +1841,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             () => mounted,
           ),
 
-        if (isFullScreen || plPlayerController.isDesktopPip) ...[
+        if (!tvOverlayActive &&
+            (isFullScreen || plPlayerController.isDesktopPip)) ...[
           // 锁
           if (plPlayerController.showFsLockBtn)
             ViewSafeArea(
@@ -2008,10 +2047,19 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           cursor: !plPlayerController.showControls.value && isFullScreen
               ? SystemMouseCursors.none
               : MouseCursor.defer,
-          onEnter: (_) => plPlayerController.controls = true,
-          onHover: (_) => plPlayerController.controls = true,
-          onExit: (_) => plPlayerController.controls =
-              widget.videoDetailController?.showSteinEdgeInfo.value ?? false,
+          onEnter: (_) {
+            if (!tvOverlayActive) plPlayerController.controls = true;
+          },
+          onHover: (_) {
+            if (!tvOverlayActive) plPlayerController.controls = true;
+          },
+          onExit: (_) {
+            if (!tvOverlayActive) {
+              plPlayerController.controls =
+                  widget.videoDetailController?.showSteinEdgeInfo.value ??
+                  false;
+            }
+          },
           child: child,
         ),
       );

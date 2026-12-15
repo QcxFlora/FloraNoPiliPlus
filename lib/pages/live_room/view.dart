@@ -1157,7 +1157,10 @@ class _LiveDanmakuState extends State<LiveDanmaku> {
                 plPlayerController.danmakuController = e;
           },
           option: option,
-          size: widget.size,
+          size: Size(
+            widget.size.width,
+            TvDanmakuPosition.viewportHeight(widget.size.height),
+          ),
         ),
       ),
     );

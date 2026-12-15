@@ -125,7 +125,7 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
                 CustomIcons.dm_settings,
                 color: Colors.white,
               ),
-              onTap: () => showSetDanmaku(isLive: true),
+              onTap: showSetDanmaku,
             ),
             Obx(
               () => PopupMenuButton<VideoFitType>(

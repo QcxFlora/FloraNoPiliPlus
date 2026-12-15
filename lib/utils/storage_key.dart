@@ -216,7 +216,7 @@ abstract final class SettingBoxKey {
       mergeDanmaku = 'mergeDanmaku',
       danmakuWeight = 'danmakuWeight',
       danmakuBlockType = 'danmakuBlockType',
-      danmakuShowArea = 'danmakuShowArea',
+      tvDanmakuPosition = 'tvDanmakuPosition',
       danmakuOpacity = 'danmakuOpacity',
       danmakuFontScale = 'danmakuFontScale',
       danmakuFontScaleFS = 'danmakuFontScaleFS',
